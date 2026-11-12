@@ -1,5 +1,11 @@
 # Guia do código — My Hub
 
+> **Aviso:** este guia descreve o código como ele estava na **Etapa 4**, quando
+> os dados eram gravados direto no AsyncStorage e não existia backend. Da Etapa 5
+> em diante o app passou a falar com a API em `server/` e o AsyncStorage virou
+> cache. Para a arquitetura atual, veja [etapa-05.md](etapa-05.md). As seções de
+> conceitos (React, TypeScript, estilos, menu circular) continuam valendo.
+
 Este guia explica o app arquivo por arquivo, quase linha por linha. As referências do tipo **L12–20** apontam para as linhas do arquivo como ele está no repositório agora. Se o código for editado depois, os números podem mudar um pouco.
 
 Ordem sugerida de estudo:

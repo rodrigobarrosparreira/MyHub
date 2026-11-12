@@ -1,0 +1,7 @@
+{
+  "name": "myhub-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend do MyHub: API REST em Node.js com banco SQLite, sem dependencias externas"
+}

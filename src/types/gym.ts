@@ -10,4 +10,6 @@ export type Exercicio = {
     id: string;
     nome: string;
     registros: Registro[];
+    /** Preenchido pelo backend; o cache local pode não ter. */
+    criadoEm?: string;
 };

@@ -5,7 +5,17 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../types/navigation";
 import { Exercicio } from "../types/gym";
-import { carregarExercicios, salvarExercicios } from "../storage/exercicios";
+import { lerCache, gravarCache } from "../storage/exercicios";
+import { descreverErro, ficouSemConexao } from "../api/http";
+import {
+    listarExercicios,
+    criarExercicio,
+    renomearExercicio,
+    removerExercicio,
+} from "../api/exercicios";
+import { useMensagem } from "../hooks/useMensagem";
+import Aviso from "../components/Aviso";
+import Carregando from "../components/Carregando";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Gym">;
 
@@ -14,43 +24,79 @@ export default function Gym({ navigation }: Props) {
     const [nome, setNome] = useState("");
     const [editandoId, setEditandoId] = useState<string | null>(null);
 
-    //recarrega a tela por conta da lista de exercícios que pode ter sido alterada
+    const [carregando, setCarregando] = useState(true);
+    const [salvando, setSalvando] = useState(false);
+    const [erro, setErro] = useState<string | null>(null);
+    const [semConexao, setSemConexao] = useState(false);
+
+    const { mensagem, mostrar } = useMensagem();
+
+    // Busca a lista no backend. Se o servidor não responder, mostra a última
+    // cópia salva no aparelho e avisa que os dados podem estar desatualizados.
+    const carregar = useCallback(async (mostrarCarregando = true) => {
+        if (mostrarCarregando) {
+            setCarregando(true);
+        }
+
+        try {
+            const lista = await listarExercicios();
+
+            setExercicios(lista);
+            setErro(null);
+            setSemConexao(false);
+            await gravarCache(lista);
+        } catch (problema) {
+            setExercicios(await lerCache());
+            setErro(descreverErro(problema));
+            setSemConexao(ficouSemConexao(problema));
+        } finally {
+            setCarregando(false);
+        }
+    }, []);
+
     useFocusEffect(
         useCallback(() => {
-            carregarExercicios().then(setExercicios);
-        }, [])
+            carregar();
+        }, [carregar])
     );
 
-    //mudar a lista
-    async function atualizarLista(novaLista: Exercicio[]) {
-        setExercicios(novaLista);
-        await salvarExercicios(novaLista);
-    }
-
-    //adicionar um novo exercício
     async function salvar() {
         const nomeLimpo = nome.trim();
+
         if (nomeLimpo === "") {
+            Alert.alert("Atenção", "Escreva o nome do exercício.");
             return;
         }
 
-        if (editandoId === null) {
-            const novo: Exercicio = {
-                id: Date.now().toString(),
-                nome: nomeLimpo,
-                registros: [],
-            };
-            await atualizarLista([...exercicios, novo]);
-        } else {
-            await atualizarLista(
-                exercicios.map((e) => (e.id === editandoId ? { ...e, nome: nomeLimpo } : e))
-            );
-        }
+        setSalvando(true);
 
-        cancelarEdicao();
+        try {
+            if (editandoId === null) {
+                const criado = await criarExercicio(nomeLimpo);
+                const lista = [...exercicios, criado];
+
+                setExercicios(lista);
+                await gravarCache(lista);
+                mostrar(`"${criado.nome}" adicionado.`);
+            } else {
+                const alterado = await renomearExercicio(editandoId, nomeLimpo);
+                const lista = exercicios.map((e) => (e.id === alterado.id ? alterado : e));
+
+                setExercicios(lista);
+                await gravarCache(lista);
+                mostrar("Exercício renomeado.");
+            }
+
+            setErro(null);
+            setSemConexao(false);
+            cancelarEdicao();
+        } catch (problema) {
+            Alert.alert("Não foi possível salvar", descreverErro(problema));
+        } finally {
+            setSalvando(false);
+        }
     }
 
-    // editar um exercício (nome)
     function comecarEdicao(exercicio: Exercicio) {
         setNome(exercicio.nome);
         setEditandoId(exercicio.id);
@@ -61,24 +107,47 @@ export default function Gym({ navigation }: Props) {
         setEditandoId(null);
     }
 
-    function apagarExercicio(exercicio: Exercicio) {
+    async function apagar(exercicio: Exercicio) {
+        try {
+            await removerExercicio(exercicio.id);
+
+            const lista = exercicios.filter((e) => e.id !== exercicio.id);
+
+            setExercicios(lista);
+            await gravarCache(lista);
+            mostrar("Exercício apagado.");
+
+            if (editandoId === exercicio.id) {
+                cancelarEdicao();
+            }
+        } catch (problema) {
+            Alert.alert("Não foi possível apagar", descreverErro(problema));
+        }
+    }
+
+    function confirmarExclusao(exercicio: Exercicio) {
         Alert.alert("Apagar exercício", `Apagar "${exercicio.nome}" e todo o histórico?`, [
             { text: "Cancelar", style: "cancel" },
-            {
-                text: "Apagar",
-                style: "destructive",
-                onPress: () => {
-                    atualizarLista(exercicios.filter((e) => e.id !== exercicio.id));
-                    if (editandoId === exercicio.id) {
-                        cancelarEdicao();
-                    }
-                },
-            },
+            { text: "Apagar", style: "destructive", onPress: () => apagar(exercicio) },
         ]);
     }
 
     return (
         <View style={styles.container}>
+            {mensagem !== null && <Aviso tipo="sucesso" texto={mensagem} />}
+
+            {erro !== null && (
+                <Aviso
+                    tipo={semConexao ? "atencao" : "erro"}
+                    texto={
+                        semConexao
+                            ? "Sem conexão com o servidor. Mostrando os dados salvos no aparelho."
+                            : erro
+                    }
+                    aoTentarNovamente={() => carregar()}
+                />
+            )}
+
             <View style={styles.form}>
                 <TextInput
                     style={styles.input}
@@ -86,9 +155,16 @@ export default function Gym({ navigation }: Props) {
                     value={nome}
                     onChangeText={setNome}
                     onSubmitEditing={salvar}
+                    editable={!salvando}
                 />
-                <Pressable style={styles.botao} onPress={salvar}>
-                    <Text style={styles.botaoTexto}>{editandoId === null ? "Adicionar" : "Salvar"}</Text>
+                <Pressable
+                    style={[styles.botao, salvando && styles.botaoDesligado]}
+                    onPress={salvar}
+                    disabled={salvando}
+                >
+                    <Text style={styles.botaoTexto}>
+                        {salvando ? "..." : editandoId === null ? "Adicionar" : "Salvar"}
+                    </Text>
                 </Pressable>
                 {editandoId !== null && (
                     <Pressable style={styles.botaoCancelar} onPress={cancelarEdicao}>
@@ -97,38 +173,48 @@ export default function Gym({ navigation }: Props) {
                 )}
             </View>
 
-            <FlatList
-                data={exercicios}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.lista}
-                ListEmptyComponent={<Text style={styles.vazio}>Nenhum exercício cadastrado ainda.</Text>}
-                renderItem={({ item }) => {
-                    const ultimo = item.registros[item.registros.length - 1];
+            {carregando ? (
+                <Carregando texto="Buscando exercícios no servidor..." />
+            ) : (
+                <FlatList
+                    data={exercicios}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.lista}
+                    refreshing={false}
+                    onRefresh={() => carregar(false)}
+                    ListEmptyComponent={
+                        <Text style={styles.vazio}>Nenhum exercício cadastrado ainda.</Text>
+                    }
+                    renderItem={({ item }) => {
+                        const ultimo = item.registros[item.registros.length - 1];
 
-                    return (
-                        <View style={[styles.card, item.id === editandoId && styles.cardEditando]}>
-                            <Pressable
-                                style={styles.cardConteudo}
-                                onPress={() => navigation.navigate("Exercise", { id: item.id, nome: item.nome })}
-                            >
-                                <Text style={styles.cardTitulo}>{item.nome}</Text>
-                                <Text style={styles.cardInfo}>
-                                    {ultimo
-                                        ? `Último: ${ultimo.peso} kg · ${ultimo.series}x${ultimo.repeticoes}`
-                                        : "Sem registros"}
-                                </Text>
-                            </Pressable>
+                        return (
+                            <View style={[styles.card, item.id === editandoId && styles.cardEditando]}>
+                                <Pressable
+                                    style={styles.cardConteudo}
+                                    onPress={() =>
+                                        navigation.navigate("Exercise", { id: item.id, nome: item.nome })
+                                    }
+                                >
+                                    <Text style={styles.cardTitulo}>{item.nome}</Text>
+                                    <Text style={styles.cardInfo}>
+                                        {ultimo
+                                            ? `Último: ${ultimo.peso} kg · ${ultimo.series}x${ultimo.repeticoes}`
+                                            : "Sem registros"}
+                                    </Text>
+                                </Pressable>
 
-                            <Pressable style={styles.icone} onPress={() => comecarEdicao(item)}>
-                                <Ionicons name="create-outline" size={22} color="#475569" />
-                            </Pressable>
-                            <Pressable style={styles.icone} onPress={() => apagarExercicio(item)}>
-                                <Ionicons name="trash-outline" size={22} color="#DC2626" />
-                            </Pressable>
-                        </View>
-                    );
-                }}
-            />
+                                <Pressable style={styles.icone} onPress={() => comecarEdicao(item)}>
+                                    <Ionicons name="create-outline" size={22} color="#475569" />
+                                </Pressable>
+                                <Pressable style={styles.icone} onPress={() => confirmarExclusao(item)}>
+                                    <Ionicons name="trash-outline" size={22} color="#DC2626" />
+                                </Pressable>
+                            </View>
+                        );
+                    }}
+                />
+            )}
         </View>
     );
 }
@@ -158,6 +244,9 @@ const styles = StyleSheet.create({
         borderRadius: 8,
         paddingHorizontal: 16,
         justifyContent: "center",
+    },
+    botaoDesligado: {
+        opacity: 0.6,
     },
     botaoTexto: {
         color: "#FFFFFF",

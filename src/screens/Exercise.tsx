@@ -1,70 +1,140 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { View, Text, TextInput, Pressable, FlatList, StyleSheet, Alert } from "react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../types/navigation";
-import { Exercicio, Registro } from "../types/gym";
-import { carregarExercicios, salvarExercicios } from "../storage/exercicios";
+import { Registro } from "../types/gym";
+import { lerCache, gravarCache } from "../storage/exercicios";
+import { descreverErro, ficouSemConexao } from "../api/http";
+import {
+    obterExercicio,
+    criarRegistro,
+    atualizarRegistro,
+    removerRegistro,
+} from "../api/exercicios";
+import { useMensagem } from "../hooks/useMensagem";
+import Aviso from "../components/Aviso";
+import Carregando from "../components/Carregando";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Exercise">;
 
 export default function Exercise({ route }: Props) {
     const { id } = route.params;
 
-    const [exercicios, setExercicios] = useState<Exercicio[]>([]);
+    const [registros, setRegistros] = useState<Registro[]>([]);
     const [peso, setPeso] = useState("");
     const [series, setSeries] = useState("");
     const [repeticoes, setRepeticoes] = useState("");
     const [editandoId, setEditandoId] = useState<string | null>(null);
 
+    const [carregando, setCarregando] = useState(true);
+    const [salvando, setSalvando] = useState(false);
+    const [erro, setErro] = useState<string | null>(null);
+    const [semConexao, setSemConexao] = useState(false);
+
+    const { mensagem, mostrar } = useMensagem();
+
+    const carregar = useCallback(async () => {
+        setCarregando(true);
+
+        try {
+            const exercicio = await obterExercicio(id);
+
+            setRegistros(exercicio.registros);
+            setErro(null);
+            setSemConexao(false);
+        } catch (problema) {
+            // Sem servidor, o histórico sai do cache gravado na tela de Treino.
+            const cache = await lerCache();
+            const salvo = cache.find((e) => e.id === id);
+
+            setRegistros(salvo === undefined ? [] : salvo.registros);
+            setErro(descreverErro(problema));
+            setSemConexao(ficouSemConexao(problema));
+        } finally {
+            setCarregando(false);
+        }
+    }, [id]);
+
     useEffect(() => {
-        carregarExercicios().then(setExercicios);
-    }, []);
+        carregar();
+    }, [carregar]);
 
-    const exercicio = exercicios.find((e) => e.id === id);
-    const registros = exercicio ? exercicio.registros : [];
+    // Mantém o cache coerente com o que a tela acabou de mudar no servidor.
+    async function atualizarCache(novosRegistros: Registro[]) {
+        const cache = await lerCache();
 
-    const historico = [...registros].reverse();
-
-    async function atualizarRegistros(novosRegistros: Registro[]) {
-        const novaLista = exercicios.map((e) =>
-            e.id === id ? { ...e, registros: novosRegistros } : e
-        );
-        setExercicios(novaLista);
-        await salvarExercicios(novaLista);
+        if (cache.some((e) => e.id === id)) {
+            await gravarCache(
+                cache.map((e) => (e.id === id ? { ...e, registros: novosRegistros } : e))
+            );
+        }
     }
 
-    async function salvar() {
+    function lerFormulario(): { peso: number; series: number; repeticoes: number } | null {
         const pesoNumero = Number(peso.replace(",", "."));
         const seriesNumero = Number(series);
         const repeticoesNumero = Number(repeticoes);
 
-        if (peso === "" || series === "" || repeticoes === ""
-            || isNaN(pesoNumero) || isNaN(seriesNumero) || isNaN(repeticoesNumero)) {
-            Alert.alert("Atenção", "Preencha peso, séries e repetições com números.");
+        if (peso.trim() === "" || series.trim() === "" || repeticoes.trim() === "") {
+            Alert.alert("Atenção", "Preencha peso, séries e repetições.");
+            return null;
+        }
+
+        if (
+            Number.isNaN(pesoNumero) ||
+            Number.isNaN(seriesNumero) ||
+            Number.isNaN(repeticoesNumero)
+        ) {
+            Alert.alert("Atenção", "Peso, séries e repetições precisam ser números.");
+            return null;
+        }
+
+        if (pesoNumero <= 0 || seriesNumero <= 0 || repeticoesNumero <= 0) {
+            Alert.alert("Atenção", "Os valores precisam ser maiores que zero.");
+            return null;
+        }
+
+        if (!Number.isInteger(seriesNumero) || !Number.isInteger(repeticoesNumero)) {
+            Alert.alert("Atenção", "Séries e repetições precisam ser números inteiros.");
+            return null;
+        }
+
+        return { peso: pesoNumero, series: seriesNumero, repeticoes: repeticoesNumero };
+    }
+
+    async function salvar() {
+        const dados = lerFormulario();
+
+        if (dados === null) {
             return;
         }
 
-        if (editandoId === null) {
-            const novoRegistro: Registro = {
-                id: Date.now().toString(),
-                data: new Date().toISOString(),
-                peso: pesoNumero,
-                series: seriesNumero,
-                repeticoes: repeticoesNumero,
-            };
-            await atualizarRegistros([...registros, novoRegistro]);
-        } else {
-            await atualizarRegistros(
-                registros.map((r) =>
-                    r.id === editandoId
-                        ? { ...r, peso: pesoNumero, series: seriesNumero, repeticoes: repeticoesNumero }
-                        : r
-                )
-            );
-        }
+        setSalvando(true);
 
-        cancelarEdicao();
+        try {
+            let lista: Registro[];
+
+            if (editandoId === null) {
+                const criado = await criarRegistro(id, dados);
+                lista = [...registros, criado];
+                mostrar("Treino registrado.");
+            } else {
+                const alterado = await atualizarRegistro(id, editandoId, dados);
+                lista = registros.map((r) => (r.id === alterado.id ? alterado : r));
+                mostrar("Registro alterado.");
+            }
+
+            setRegistros(lista);
+            await atualizarCache(lista);
+            setErro(null);
+            setSemConexao(false);
+            cancelarEdicao();
+        } catch (problema) {
+            Alert.alert("Não foi possível salvar", descreverErro(problema));
+        } finally {
+            setSalvando(false);
+        }
     }
 
     function comecarEdicao(registro: Registro) {
@@ -81,42 +151,92 @@ export default function Exercise({ route }: Props) {
         setEditandoId(null);
     }
 
-    function apagarRegistro(registro: Registro) {
+    async function apagar(registro: Registro) {
+        try {
+            await removerRegistro(id, registro.id);
+
+            const lista = registros.filter((r) => r.id !== registro.id);
+
+            setRegistros(lista);
+            await atualizarCache(lista);
+            mostrar("Registro apagado.");
+
+            if (editandoId === registro.id) {
+                cancelarEdicao();
+            }
+        } catch (problema) {
+            Alert.alert("Não foi possível apagar", descreverErro(problema));
+        }
+    }
+
+    function confirmarExclusao(registro: Registro) {
         Alert.alert("Apagar registro", "Tem certeza que quer apagar este registro?", [
             { text: "Cancelar", style: "cancel" },
-            {
-                text: "Apagar",
-                style: "destructive",
-                onPress: () => {
-                    atualizarRegistros(registros.filter((r) => r.id !== registro.id));
-                    if (editandoId === registro.id) {
-                        cancelarEdicao();
-                    }
-                },
-            },
+            { text: "Apagar", style: "destructive", onPress: () => apagar(registro) },
         ]);
     }
 
+    const historico = [...registros].reverse();
+
     return (
         <View style={styles.container}>
+            {mensagem !== null && <Aviso tipo="sucesso" texto={mensagem} />}
+
+            {erro !== null && (
+                <Aviso
+                    tipo={semConexao ? "atencao" : "erro"}
+                    texto={
+                        semConexao
+                            ? "Sem conexão com o servidor. Mostrando o histórico salvo no aparelho."
+                            : erro
+                    }
+                    aoTentarNovamente={carregar}
+                />
+            )}
+
             <View style={styles.form}>
                 <View style={styles.campo}>
                     <Text style={styles.label}>Peso (kg)</Text>
-                    <TextInput style={styles.input} keyboardType="decimal-pad" value={peso} onChangeText={setPeso} />
+                    <TextInput
+                        style={styles.input}
+                        keyboardType="decimal-pad"
+                        value={peso}
+                        onChangeText={setPeso}
+                    />
                 </View>
                 <View style={styles.campo}>
                     <Text style={styles.label}>Séries</Text>
-                    <TextInput style={styles.input} keyboardType="number-pad" value={series} onChangeText={setSeries} />
+                    <TextInput
+                        style={styles.input}
+                        keyboardType="number-pad"
+                        value={series}
+                        onChangeText={setSeries}
+                    />
                 </View>
                 <View style={styles.campo}>
                     <Text style={styles.label}>Repetições</Text>
-                    <TextInput style={styles.input} keyboardType="number-pad" value={repeticoes} onChangeText={setRepeticoes} />
+                    <TextInput
+                        style={styles.input}
+                        keyboardType="number-pad"
+                        value={repeticoes}
+                        onChangeText={setRepeticoes}
+                    />
                 </View>
             </View>
 
             <View style={styles.botoes}>
-                <Pressable style={styles.botao} onPress={salvar}>
-                    <Text style={styles.botaoTexto}>{editandoId === null ? "Registrar treino" : "Salvar alteração"}</Text>
+                <Pressable
+                    style={[styles.botao, salvando && styles.botaoDesligado]}
+                    onPress={salvar}
+                    disabled={salvando}
+                >
+                    <Text style={styles.botaoTexto}>
+                        {salvando
+                            ? "Salvando..."
+                            : editandoId === null
+                              ? "Registrar treino"
+                              : "Salvar alteração"}
+                    </Text>
                 </Pressable>
                 {editandoId !== null && (
                     <Pressable style={styles.botaoCancelar} onPress={cancelarEdicao}>
@@ -127,39 +247,49 @@ export default function Exercise({ route }: Props) {
 
             <Text style={styles.titulo}>Histórico</Text>
 
-            <FlatList
-                data={historico}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.lista}
-                ListEmptyComponent={<Text style={styles.vazio}>Nenhum registro ainda.</Text>}
-                renderItem={({ item, index }) => {
-                    const anterior = historico[index + 1];
-                    const diferenca = anterior ? Math.round((item.peso - anterior.peso) * 100) / 100 : 0;
+            {carregando ? (
+                <Carregando texto="Buscando o histórico no servidor..." />
+            ) : (
+                <FlatList
+                    data={historico}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.lista}
+                    ListEmptyComponent={<Text style={styles.vazio}>Nenhum registro ainda.</Text>}
+                    renderItem={({ item, index }) => {
+                        const anterior = historico[index + 1];
+                        const diferenca = anterior
+                            ? Math.round((item.peso - anterior.peso) * 100) / 100
+                            : 0;
 
-                    return (
-                        <View style={[styles.card, item.id === editandoId && styles.cardEditando]}>
-                            <View style={styles.cardConteudo}>
-                                <Text style={styles.cardData}>{new Date(item.data).toLocaleDateString("pt-BR")}</Text>
-                                <Text style={styles.cardInfo}>
-                                    {item.peso} kg · {item.series}x{item.repeticoes}
-                                    {diferenca !== 0 && (
-                                        <Text style={diferenca > 0 ? styles.subiu : styles.desceu}>
-                                            {"  "}{diferenca > 0 ? "+" : ""}{diferenca} kg
-                                        </Text>
-                                    )}
-                                </Text>
+                        return (
+                            <View style={[styles.card, item.id === editandoId && styles.cardEditando]}>
+                                <View style={styles.cardConteudo}>
+                                    <Text style={styles.cardData}>
+                                        {new Date(item.data).toLocaleDateString("pt-BR")}
+                                    </Text>
+                                    <Text style={styles.cardInfo}>
+                                        {item.peso} kg · {item.series}x{item.repeticoes}
+                                        {diferenca !== 0 && (
+                                            <Text style={diferenca > 0 ? styles.subiu : styles.desceu}>
+                                                {"  "}
+                                                {diferenca > 0 ? "+" : ""}
+                                                {diferenca} kg
+                                            </Text>
+                                        )}
+                                    </Text>
+                                </View>
+
+                                <Pressable style={styles.icone} onPress={() => comecarEdicao(item)}>
+                                    <Ionicons name="create-outline" size={22} color="#475569" />
+                                </Pressable>
+                                <Pressable style={styles.icone} onPress={() => confirmarExclusao(item)}>
+                                    <Ionicons name="trash-outline" size={22} color="#DC2626" />
+                                </Pressable>
                             </View>
-
-                            <Pressable style={styles.icone} onPress={() => comecarEdicao(item)}>
-                                <Ionicons name="create-outline" size={22} color="#475569" />
-                            </Pressable>
-                            <Pressable style={styles.icone} onPress={() => apagarRegistro(item)}>
-                                <Ionicons name="trash-outline" size={22} color="#DC2626" />
-                            </Pressable>
-                        </View>
-                    );
-                }}
-            />
+                        );
+                    }}
+                />
+            )}
         </View>
     );
 }
@@ -200,6 +330,9 @@ const styles = StyleSheet.create({
         borderRadius: 8,
         padding: 14,
         alignItems: "center",
+    },
+    botaoDesligado: {
+        opacity: 0.6,
     },
     botaoTexto: {
         color: "#FFFFFF",

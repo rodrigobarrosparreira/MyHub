@@ -1,15 +1,26 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { View, Text, TextInput, Pressable, FlatList, StyleSheet, Alert } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { Lembrete } from "../types/lembrete";
-import { carregarLembretes, salvarLembretes } from "../storage/lembretes";
+import { lerCache, gravarCache } from "../storage/lembretes";
+import { descreverErro, ficouSemConexao } from "../api/http";
+import {
+    listarLembretes,
+    criarLembrete,
+    atualizarLembrete,
+    removerLembrete,
+} from "../api/lembretes";
 import {
     pedirPermissao,
     agendarNotificacao,
     cancelarNotificacao,
     notificacoesDisponiveis,
 } from "../notifications/lembretes";
+import { useMensagem } from "../hooks/useMensagem";
+import Aviso from "../components/Aviso";
+import Carregando from "../components/Carregando";
 
 function daquiUmaHora(): Date {
     const data = new Date(Date.now() + 60 * 60 * 1000);
@@ -31,22 +42,53 @@ export default function Reminders() {
     const [quando, setQuando] = useState<Date>(daquiUmaHora());
     const [seletorAberto, setSeletorAberto] = useState<"date" | "time" | null>(null);
 
-    useEffect(() => {
-        carregarLembretes().then(setLembretes);
-        pedirPermissao();
+    const [carregando, setCarregando] = useState(true);
+    const [salvando, setSalvando] = useState(false);
+    const [erro, setErro] = useState<string | null>(null);
+    const [semConexao, setSemConexao] = useState(false);
+
+    const { mensagem, mostrar } = useMensagem();
+
+    const carregar = useCallback(async (mostrarCarregando = true) => {
+        if (mostrarCarregando) {
+            setCarregando(true);
+        }
+
+        try {
+            const lista = await listarLembretes();
+
+            setLembretes(lista);
+            setErro(null);
+            setSemConexao(false);
+            await gravarCache(lista);
+        } catch (problema) {
+            setLembretes(await lerCache());
+            setErro(descreverErro(problema));
+            setSemConexao(ficouSemConexao(problema));
+        } finally {
+            setCarregando(false);
+        }
     }, []);
+
+    useFocusEffect(
+        useCallback(() => {
+            carregar();
+            pedirPermissao();
+        }, [carregar])
+    );
 
     const ordenados = [...lembretes].sort(
         (a, b) => new Date(a.quando).getTime() - new Date(b.quando).getTime()
     );
 
-    async function atualizarLista(novaLista: Lembrete[]) {
-        setLembretes(novaLista);
-        await salvarLembretes(novaLista);
+    async function guardar(lista: Lembrete[]) {
+        setLembretes(lista);
+        await gravarCache(lista);
     }
 
     async function adicionar() {
         const tituloLimpo = titulo.trim();
+
         if (tituloLimpo === "") {
             Alert.alert("Atenção", "O lembrete precisa de um título.");
             return;
@@ -59,19 +101,35 @@ export default function Reminders() {
 
         const textoLimpo = texto.trim();
 
+        setSalvando(true);
+
+        // A notificação é agendada no próprio aparelho; o backend só guarda o
+        // identificador devolvido pelo sistema para conseguir cancelá-la depois.
         const notificacaoId = await agendarNotificacao(tituloLimpo, textoLimpo, quando);
 
-        const novo: Lembrete = {
-            id: Date.now().toString(),
-            titulo: tituloLimpo,
-            texto: textoLimpo,
-            quando: quando.toISOString(),
-            concluido: false,
-            notificacaoId,
-        };
+        try {
+            const criado = await criarLembrete({
+                titulo: tituloLimpo,
+                texto: textoLimpo,
+                quando: quando.toISOString(),
+                notificacaoId,
+            });
 
-        await atualizarLista([...lembretes, novo]);
-        limparFormulario();
+            await guardar([...lembretes, criado]);
+            setErro(null);
+            setSemConexao(false);
+            limparFormulario();
+            mostrar("Lembrete salvo no servidor.");
+        } catch (problema) {
+            // Se o servidor recusou, o aviso agendado não deve sobrar no aparelho.
+            if (notificacaoId !== null) {
+                await cancelarNotificacao(notificacaoId);
+            }
+
+            Alert.alert("Não foi possível salvar", descreverErro(problema));
+        } finally {
+            setSalvando(false);
+        }
     }
 
     function limparFormulario() {
@@ -82,49 +140,75 @@ export default function Reminders() {
 
     function aoEscolher(evento: DateTimePickerEvent, escolhida?: Date) {
         setSeletorAberto(null);
+
         if (evento.type === "set" && escolhida !== undefined) {
             setQuando(escolhida);
         }
     }
 
     async function alternarConcluido(lembrete: Lembrete) {
-        if (!lembrete.concluido && lembrete.notificacaoId !== null) {
-            await cancelarNotificacao(lembrete.notificacaoId);
-        }
+        const concluindo = !lembrete.concluido;
 
-        await atualizarLista(
-            lembretes.map((l) =>
-                l.id === lembrete.id ? { ...l, concluido: !l.concluido, notificacaoId: null } : l
-            )
-        );
+        try {
+            const alterado = await atualizarLembrete(lembrete.id, {
+                concluido: concluindo,
+                notificacaoId: concluindo ? null : lembrete.notificacaoId,
+            });
+
+            if (concluindo && lembrete.notificacaoId !== null) {
+                await cancelarNotificacao(lembrete.notificacaoId);
+            }
+
+            await guardar(lembretes.map((l) => (l.id === alterado.id ? alterado : l)));
+            mostrar(concluindo ? "Lembrete concluído." : "Lembrete reaberto.");
+        } catch (problema) {
+            Alert.alert("Não foi possível atualizar", descreverErro(problema));
+        }
     }
 
-    function apagar(lembrete: Lembrete) {
-        Alert.alert("Apagar lembrete", "Apagar \"" + lembrete.titulo + "\"?", [
+    async function apagar(lembrete: Lembrete) {
+        try {
+            await removerLembrete(lembrete.id);
+
+            if (lembrete.notificacaoId !== null) {
+                await cancelarNotificacao(lembrete.notificacaoId);
+            }
+
+            await guardar(lembretes.filter((l) => l.id !== lembrete.id));
+            mostrar("Lembrete apagado.");
+        } catch (problema) {
+            Alert.alert("Não foi possível apagar", descreverErro(problema));
+        }
+    }
+
+    function confirmarExclusao(lembrete: Lembrete) {
+        Alert.alert("Apagar lembrete", 'Apagar "' + lembrete.titulo + '"?', [
             { text: "Cancelar", style: "cancel" },
-            {
-                text: "Apagar",
-                style: "destructive",
-                onPress: async () => {
-                    if (lembrete.notificacaoId !== null) {
-                        await cancelarNotificacao(lembrete.notificacaoId);
-                    }
-                    await atualizarLista(lembretes.filter((l) => l.id !== lembrete.id));
-                },
-            },
+            { text: "Apagar", style: "destructive", onPress: () => apagar(lembrete) },
         ]);
     }
 
     return (
         <View style={styles.container}>
+            {mensagem !== null && <Aviso tipo="sucesso" texto={mensagem} />}
+
+            {erro !== null && (
+                <Aviso
+                    tipo={semConexao ? "atencao" : "erro"}
+                    texto={
+                        semConexao
+                            ? "Sem conexão com o servidor. Mostrando os lembretes salvos no aparelho."
+                            : erro
+                    }
+                    aoTentarNovamente={() => carregar()}
+                />
+            )}
+
             {!notificacoesDisponiveis && (
-                <View style={styles.aviso}>
-                    <Ionicons name="warning-outline" size={18} color="#92400E" />
-                    <Text style={styles.avisoTexto}>
-                        Neste ambiente os avisos não disparam. Os lembretes são salvos
-                        normalmente.
-                    </Text>
-                </View>
+                <Aviso
+                    tipo="atencao"
+                    texto="Neste ambiente os avisos não disparam. Os lembretes são salvos normalmente."
+                />
             )}
 
             <TextInput
@@ -145,17 +229,26 @@ export default function Reminders() {
             <View style={styles.linha}>
                 <View style={styles.campo}>
                     <Text style={styles.label}>Data</Text>
-                    <Pressable style={[styles.input, styles.seletor]} onPress={() => setSeletorAberto("date")}>
+                    <Pressable
+                        style={[styles.input, styles.seletor]}
+                        onPress={() => setSeletorAberto("date")}
+                    >
                         <Ionicons name="calendar-outline" size={18} color="#475569" />
                         <Text>{quando.toLocaleDateString("pt-BR")}</Text>
                     </Pressable>
                 </View>
                 <View style={styles.campo}>
                     <Text style={styles.label}>Hora</Text>
-                    <Pressable style={[styles.input, styles.seletor]} onPress={() => setSeletorAberto("time")}>
+                    <Pressable
+                        style={[styles.input, styles.seletor]}
+                        onPress={() => setSeletorAberto("time")}
+                    >
                         <Ionicons name="time-outline" size={18} color="#475569" />
                         <Text>
-                            {quando.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                            {quando.toLocaleTimeString("pt-BR", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                            })}
                         </Text>
                     </Pressable>
                 </View>
@@ -171,43 +264,53 @@ export default function Reminders() {
                 />
             )}
 
-            <Pressable style={styles.botao} onPress={adicionar}>
-                <Text style={styles.botaoTexto}>Adicionar lembrete</Text>
+            <Pressable
+                style={[styles.botao, salvando && styles.botaoDesligado]}
+                onPress={adicionar}
+                disabled={salvando}
+            >
+                <Text style={styles.botaoTexto}>
+                    {salvando ? "Salvando..." : "Adicionar lembrete"}
+                </Text>
             </Pressable>
 
             <Text style={styles.titulo}>Próximos</Text>
 
-            <FlatList
-                data={ordenados}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.lista}
-                ListEmptyComponent={<Text style={styles.vazio}>Nenhum lembrete ainda.</Text>}
-                renderItem={({ item }) => (
-                    <View style={[styles.card, item.concluido && styles.cardConcluido]}>
-                        <Pressable style={styles.icone} onPress={() => alternarConcluido(item)}>
-                            <Ionicons
-                                name={item.concluido ? "checkmark-circle" : "ellipse-outline"}
-                                size={26}
-                                color={item.concluido ? "#16A34A" : "#94A3B8"}
-                            />
-                        </Pressable>
+            {carregando ? (
+                <Carregando texto="Buscando lembretes no servidor..." />
+            ) : (
+                <FlatList
+                    data={ordenados}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.lista}
+                    refreshing={false}
+                    onRefresh={() => carregar(false)}
+                    ListEmptyComponent={<Text style={styles.vazio}>Nenhum lembrete ainda.</Text>}
+                    renderItem={({ item }) => (
+                        <View style={[styles.card, item.concluido && styles.cardConcluido]}>
+                            <Pressable style={styles.icone} onPress={() => alternarConcluido(item)}>
+                                <Ionicons
+                                    name={item.concluido ? "checkmark-circle" : "ellipse-outline"}
+                                    size={26}
+                                    color={item.concluido ? "#16A34A" : "#94A3B8"}
+                                />
+                            </Pressable>
 
-                        <View style={styles.cardConteudo}>
-                            <Text style={[styles.cardTitulo, item.concluido && styles.textoConcluido]}>
-                                {item.titulo}
-                            </Text>
-                            {item.texto !== "" && (
-                                <Text style={styles.cardTexto}>{item.texto}</Text>
-                            )}
-                            <Text style={styles.cardData}>{formatarData(item.quando)}</Text>
+                            <View style={styles.cardConteudo}>
+                                <Text style={[styles.cardTitulo, item.concluido && styles.textoConcluido]}>
+                                    {item.titulo}
+                                </Text>
+                                {item.texto !== "" && <Text style={styles.cardTexto}>{item.texto}</Text>}
+                                <Text style={styles.cardData}>{formatarData(item.quando)}</Text>
+                            </View>
+
+                            <Pressable style={styles.icone} onPress={() => confirmarExclusao(item)}>
+                                <Ionicons name="trash-outline" size={22} color="#DC2626" />
+                            </Pressable>
                         </View>
-
-                        <Pressable style={styles.icone} onPress={() => apagar(item)}>
-                            <Ionicons name="trash-outline" size={22} color="#DC2626" />
-                        </Pressable>
-                    </View>
-                )}
-            />
+                    )}
+                />
+            )}
         </View>
     );
 }
@@ -217,20 +320,6 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         padding: 16,
-    },
-    aviso: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        backgroundColor: "#FEF3C7",
-        borderRadius: 8,
-        padding: 12,
-        marginBottom: 12,
-    },
-    avisoTexto: {
-        flex: 1,
-        color: "#92400E",
-        fontSize: 13,
     },
     input: {
         borderWidth: 1,
@@ -267,6 +356,9 @@ const styles = StyleSheet.create({
         padding: 14,
         alignItems: "center",
         marginTop: 4,
+    },
+    botaoDesligado: {
+        opacity: 0.6,
     },
     botaoTexto: {
         color: "#FFFFFF",

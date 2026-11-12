@@ -1,8 +1,10 @@
 import { useCallback, useState } from "react";
 import { View, Text, TextInput, Pressable, FlatList, StyleSheet, Alert } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
+import { RootStackParamList } from "../types/navigation";
 import { Lembrete } from "../types/lembrete";
 import { lerCache, gravarCache } from "../storage/lembretes";
 import { descreverErro, ficouSemConexao } from "../api/http";
@@ -35,7 +37,9 @@ function formatarData(iso: string): string {
     return dia + " às " + hora;
 }
 
-export default function Reminders() {
+type Props = NativeStackScreenProps<RootStackParamList, "Reminders">;
+
+export default function Reminders({ navigation }: Props) {
     const [lembretes, setLembretes] = useState<Lembrete[]>([]);
     const [titulo, setTitulo] = useState("");
     const [texto, setTexto] = useState("");
@@ -274,6 +278,12 @@ export default function Reminders() {
                 </Text>
             </Pressable>
 
+            <Pressable style={styles.atalho} onPress={() => navigation.navigate("Holidays")}>
+                <Ionicons name="calendar-outline" size={16} color="#0F172A" />
+                <Text style={styles.atalhoTexto}>Criar a partir de um feriado nacional</Text>
+                <Ionicons name="chevron-forward" size={16} color="#64748B" />
+            </Pressable>
+
             <Text style={styles.titulo}>Próximos</Text>
 
             {carregando ? (
@@ -363,6 +373,18 @@ const styles = StyleSheet.create({
     botaoTexto: {
         color: "#FFFFFF",
         fontWeight: "bold",
+    },
+    atalho: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        marginTop: 10,
+        paddingVertical: 10,
+    },
+    atalhoTexto: {
+        flex: 1,
+        color: "#0F172A",
+        fontSize: 13,
     },
     titulo: {
         fontSize: 18,

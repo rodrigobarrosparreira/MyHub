@@ -3,5 +3,6 @@ export type RootStackParamList = {
     Health: undefined;
     Gym: undefined;
     Reminders: undefined;
+    Holidays: undefined;
     Exercise: { id: string; nome: string };
 };

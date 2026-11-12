@@ -16,6 +16,9 @@ O projeto tem duas partes:
 
 A conversa entre os dois é HTTP com JSON.
 
+O aplicativo também consulta um **serviço externo**, a
+[BrasilAPI](https://brasilapi.com.br), para listar os feriados nacionais.
+
 ## Tecnologias
 
 **Aplicativo**
@@ -65,6 +68,7 @@ servidor, defina `EXPO_PUBLIC_API_URL` antes de iniciar o Expo.
 | Treino | `src/screens/Gym.tsx` | Cadastro dos exercícios |
 | Exercício | `src/screens/Exercise.tsx` | Histórico de treinos de um exercício |
 | Lembretes | `src/screens/Reminders.tsx` | Lembretes com data, hora e notificação agendada |
+| Feriados | `src/screens/Holidays.tsx` | Feriados nacionais vindos da BrasilAPI, com atalho para virar lembrete |
 
 A navegação é feita por um menu circular acionado no canto inferior da tela,
 posicionado para ficar ao alcance do polegar.
@@ -87,6 +91,19 @@ Base: `http://<ip-do-computador>:3333`
 Erros são devolvidos como `{ "erro": "mensagem" }`. Detalhes em
 [docs/etapa-05.md](docs/etapa-05.md).
 
+## Serviço externo
+
+A tela de Feriados consulta a BrasilAPI:
+
+```
+GET https://brasilapi.com.br/api/feriados/v1/{ano}
+```
+
+É uma API pública e gratuita, **sem chave nem token**, então não há nenhuma
+credencial neste repositório. A tela trata os quatro estados da comunicação:
+carregamento, sucesso, erro (do serviço e de rede) e ausência de dados.
+Detalhes em [docs/etapa-06.md](docs/etapa-06.md).
+
 ## Persistência de dados
 
 Os dados ficam no **SQLite do backend**, em `server/data/myhub.db` (arquivo
@@ -103,7 +120,7 @@ desatualizados.
 App.tsx                     navegação e menu circular
 index.js
 src/
-  api/                       chamadas HTTP ao backend
+  api/                       chamadas HTTP ao backend e à BrasilAPI
   components/                menu circular, faixa de aviso, indicador de carga
   hooks/                     mensagem de sucesso temporária
   navigation/                referência de navegação usada pelo menu
@@ -124,5 +141,6 @@ docs/
   etapa-03.md                Etapa 3 — navegação e UX
   etapa-04.md                Etapa 4 — persistência local de dados
   etapa-05.md                Etapa 5 — backend e fluxo completo de negócio
+  etapa-06.md                Etapa 6 — integração com a BrasilAPI
   guia-do-codigo.md          explicação do código arquivo por arquivo
 ```

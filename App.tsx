@@ -10,6 +10,7 @@ import Health from './src/screens/Health';
 import Gym from './src/screens/Gym';
 import Exercise from './src/screens/Exercise';
 import Reminders from './src/screens/Reminders';
+import Holidays from './src/screens/Holidays';
 
 import RadialMenu, { RadialMenuItem } from './src/components/RadialMenu';
 import { navigationRef, navigate } from './src/navigation/navigationRef';
@@ -43,6 +44,12 @@ export default function App() {
       icon: 'alarm-outline',
       onPress: () => navigate('Reminders'),
     },
+    {
+      id: 'holidays',
+      name: 'Feriados',
+      icon: 'calendar-outline',
+      onPress: () => navigate('Holidays'),
+    },
   ];
 
   return (
@@ -60,6 +67,11 @@ export default function App() {
           <Stack.Screen name="Health" component={Health} options={{ title: 'Saúde / Fitness' }} />
           <Stack.Screen name="Gym" component={Gym} options={{ title: 'Treino' }} />
           <Stack.Screen name="Reminders" component={Reminders} options={{ title: 'Lembretes' }} />
+          <Stack.Screen
+            name="Holidays"
+            component={Holidays}
+            options={{ title: 'Feriados nacionais' }}
+          />
           <Stack.Screen
             name="Exercise"
             component={Exercise}

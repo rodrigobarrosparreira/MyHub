@@ -8,9 +8,8 @@ import {
     servicoForaDeAlcance,
     BRASIL_API_URL,
 } from "../api/feriados";
-import { criarLembrete } from "../api/lembretes";
 import { descreverErro } from "../api/http";
-import { agendarNotificacao, cancelarNotificacao } from "../notifications/lembretes";
+import { useLembretes } from "../state";
 import { useMensagem } from "../hooks/useMensagem";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
@@ -56,6 +55,8 @@ export default function Holidays() {
     const [semConexao, setSemConexao] = useState(false);
     const [criandoPara, setCriandoPara] = useState<string | null>(null);
 
+    // Criar lembrete a partir do feriado passa pelo estado global.
+    const { adicionar } = useLembretes();
     const { mensagem, mostrar } = useMensagem();
 
     const carregar = useCallback(async (anoBuscado: number) => {
@@ -99,22 +100,15 @@ export default function Holidays() {
 
         setCriandoPara(feriado.date);
 
-        const notificacaoId = await agendarNotificacao(titulo, texto, quando);
-
         try {
-            await criarLembrete({
-                titulo,
-                texto,
-                quando: quando.toISOString(),
-                notificacaoId,
-            });
+            // `adicionar` é a ação do estado global: ela agenda a notificação,
+            // grava no backend e atualiza a lista que a tela de Lembretes e o
+            // cartão da tela Início estão mostrando. Por isso o contador do
+            // Início já muda antes de o usuário sair daqui.
+            await adicionar({ titulo, texto, quando });
 
             mostrar(`Lembrete criado para ${feriado.name}.`);
         } catch (problema) {
-            if (notificacaoId !== null) {
-                await cancelarNotificacao(notificacaoId);
-            }
-
             Alert.alert("Não foi possível criar o lembrete", descreverErro(problema));
         } finally {
             setCriandoPara(null);

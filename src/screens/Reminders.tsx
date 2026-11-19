@@ -6,20 +6,9 @@ import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { RootStackParamList } from "../types/navigation";
 import { Lembrete } from "../types/lembrete";
-import { lerCache, gravarCache } from "../storage/lembretes";
-import { descreverErro, ficouSemConexao } from "../api/http";
-import {
-    listarLembretes,
-    criarLembrete,
-    atualizarLembrete,
-    removerLembrete,
-} from "../api/lembretes";
-import {
-    pedirPermissao,
-    agendarNotificacao,
-    cancelarNotificacao,
-    notificacoesDisponiveis,
-} from "../notifications/lembretes";
+import { descreverErro } from "../api/http";
+import { useLembretes } from "../state";
+import { pedirPermissao, notificacoesDisponiveis } from "../notifications/lembretes";
 import { useMensagem } from "../hooks/useMensagem";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
@@ -40,57 +29,37 @@ function formatarData(iso: string): string {
 type Props = NativeStackScreenProps<RootStackParamList, "Reminders">;
 
 export default function Reminders({ navigation }: Props) {
-    const [lembretes, setLembretes] = useState<Lembrete[]>([]);
+    // A lista, o carregamento e as operações vêm do estado global: as mesmas
+    // informações alimentam a tela Início e a tela de Feriados.
+    const {
+        lembretes,
+        carregando,
+        erro,
+        semConexao,
+        recarregar,
+        adicionar,
+        alternarConcluido,
+        apagar,
+    } = useLembretes();
+
     const [titulo, setTitulo] = useState("");
     const [texto, setTexto] = useState("");
     const [quando, setQuando] = useState<Date>(daquiUmaHora());
     const [seletorAberto, setSeletorAberto] = useState<"date" | "time" | null>(null);
-
-    const [carregando, setCarregando] = useState(true);
     const [salvando, setSalvando] = useState(false);
-    const [erro, setErro] = useState<string | null>(null);
-    const [semConexao, setSemConexao] = useState(false);
 
     const { mensagem, mostrar } = useMensagem();
 
-    const carregar = useCallback(async (mostrarCarregando = true) => {
-        if (mostrarCarregando) {
-            setCarregando(true);
-        }
-
-        try {
-            const lista = await listarLembretes();
-
-            setLembretes(lista);
-            setErro(null);
-            setSemConexao(false);
-            await gravarCache(lista);
-        } catch (problema) {
-            setLembretes(await lerCache());
-            setErro(descreverErro(problema));
-            setSemConexao(ficouSemConexao(problema));
-        } finally {
-            setCarregando(false);
-        }
-    }, []);
-
     useFocusEffect(
         useCallback(() => {
-            carregar();
+            // Sincroniza com o servidor sem o indicador de carga: a lista do
+            // estado global já está na tela.
+            recarregar(false);
             pedirPermissao();
-        }, [carregar])
+        }, [recarregar])
     );
 
-    const ordenados = [...lembretes].sort(
-        (a, b) => new Date(a.quando).getTime() - new Date(b.quando).getTime()
-    );
-
-    async function guardar(lista: Lembrete[]) {
-        setLembretes(lista);
-        await gravarCache(lista);
-    }
-
-    async function adicionar() {
+    async function salvarNovo() {
         const tituloLimpo = titulo.trim();
 
         if (tituloLimpo === "") {
@@ -103,33 +72,16 @@ export default function Reminders({ navigation }: Props) {
             return;
         }
 
-        const textoLimpo = texto.trim();
-
         setSalvando(true);
 
-        // A notificação é agendada no próprio aparelho; o backend só guarda o
-        // identificador devolvido pelo sistema para conseguir cancelá-la depois.
-        const notificacaoId = await agendarNotificacao(tituloLimpo, textoLimpo, quando);
-
         try {
-            const criado = await criarLembrete({
-                titulo: tituloLimpo,
-                texto: textoLimpo,
-                quando: quando.toISOString(),
-                notificacaoId,
-            });
+            // O agendamento da notificação e a gravação no backend ficam no
+            // provider (src/state/LembretesContext.tsx), não na tela.
+            await adicionar({ titulo: tituloLimpo, texto: texto.trim(), quando });
 
-            await guardar([...lembretes, criado]);
-            setErro(null);
-            setSemConexao(false);
             limparFormulario();
             mostrar("Lembrete salvo no servidor.");
         } catch (problema) {
-            // Se o servidor recusou, o aviso agendado não deve sobrar no aparelho.
-            if (notificacaoId !== null) {
-                await cancelarNotificacao(notificacaoId);
-            }
-
             Alert.alert("Não foi possível salvar", descreverErro(problema));
         } finally {
             setSalvando(false);
@@ -150,35 +102,19 @@ export default function Reminders({ navigation }: Props) {
         }
     }
 
-    async function alternarConcluido(lembrete: Lembrete) {
-        const concluindo = !lembrete.concluido;
-
+    async function alternar(lembrete: Lembrete) {
         try {
-            const alterado = await atualizarLembrete(lembrete.id, {
-                concluido: concluindo,
-                notificacaoId: concluindo ? null : lembrete.notificacaoId,
-            });
+            const concluiu = await alternarConcluido(lembrete);
 
-            if (concluindo && lembrete.notificacaoId !== null) {
-                await cancelarNotificacao(lembrete.notificacaoId);
-            }
-
-            await guardar(lembretes.map((l) => (l.id === alterado.id ? alterado : l)));
-            mostrar(concluindo ? "Lembrete concluído." : "Lembrete reaberto.");
+            mostrar(concluiu ? "Lembrete concluído." : "Lembrete reaberto.");
         } catch (problema) {
             Alert.alert("Não foi possível atualizar", descreverErro(problema));
         }
     }
 
-    async function apagar(lembrete: Lembrete) {
+    async function apagarLembrete(lembrete: Lembrete) {
         try {
-            await removerLembrete(lembrete.id);
-
-            if (lembrete.notificacaoId !== null) {
-                await cancelarNotificacao(lembrete.notificacaoId);
-            }
-
-            await guardar(lembretes.filter((l) => l.id !== lembrete.id));
+            await apagar(lembrete);
             mostrar("Lembrete apagado.");
         } catch (problema) {
             Alert.alert("Não foi possível apagar", descreverErro(problema));
@@ -188,7 +124,7 @@ export default function Reminders({ navigation }: Props) {
     function confirmarExclusao(lembrete: Lembrete) {
         Alert.alert("Apagar lembrete", 'Apagar "' + lembrete.titulo + '"?', [
             { text: "Cancelar", style: "cancel" },
-            { text: "Apagar", style: "destructive", onPress: () => apagar(lembrete) },
+            { text: "Apagar", style: "destructive", onPress: () => apagarLembrete(lembrete) },
         ]);
     }
 
@@ -204,7 +140,7 @@ export default function Reminders({ navigation }: Props) {
                             ? "Sem conexão com o servidor. Mostrando os lembretes salvos no aparelho."
                             : erro
                     }
-                    aoTentarNovamente={() => carregar()}
+                    aoTentarNovamente={() => recarregar()}
                 />
             )}
 
@@ -270,7 +206,7 @@ export default function Reminders({ navigation }: Props) {
 
             <Pressable
                 style={[styles.botao, salvando && styles.botaoDesligado]}
-                onPress={adicionar}
+                onPress={salvarNovo}
                 disabled={salvando}
             >
                 <Text style={styles.botaoTexto}>
@@ -290,15 +226,15 @@ export default function Reminders({ navigation }: Props) {
                 <Carregando texto="Buscando lembretes no servidor..." />
             ) : (
                 <FlatList
-                    data={ordenados}
+                    data={lembretes}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.lista}
                     refreshing={false}
-                    onRefresh={() => carregar(false)}
+                    onRefresh={() => recarregar(false)}
                     ListEmptyComponent={<Text style={styles.vazio}>Nenhum lembrete ainda.</Text>}
                     renderItem={({ item }) => (
                         <View style={[styles.card, item.concluido && styles.cardConcluido]}>
-                            <Pressable style={styles.icone} onPress={() => alternarConcluido(item)}>
+                            <Pressable style={styles.icone} onPress={() => alternar(item)}>
                                 <Ionicons
                                     name={item.concluido ? "checkmark-circle" : "ellipse-outline"}
                                     size={26}

@@ -22,6 +22,11 @@ export interface RadialMenuItem {
 
 interface RadialMenuProps {
   items: RadialMenuItem[];
+  /**
+   * Conteúdo do botão quando o menu está fechado. Usado para mostrar a foto do
+   * perfil (estado global) no lugar do ícone padrão. Sem ele, fica o ícone.
+   */
+  botaoFechado?: React.ReactNode;
 }
 
 const RADIUS = 100;
@@ -32,7 +37,7 @@ const FIRST_ANGLE = 16;
 const VISIBLE_MIN = 10;
 const VISIBLE_MAX = 85;
 
-export default function RadialMenu({ items }: RadialMenuProps) {
+export default function RadialMenu({ items, botaoFechado }: RadialMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [rotationStep, setRotationStep] = useState(0);
 
@@ -126,13 +131,17 @@ export default function RadialMenu({ items }: RadialMenuProps) {
       )}
 
       <Pressable style={styles.fabButton} onPress={toggleMenu}>
-        <Animated.View style={fabAnimatedStyle}>
-          <Ionicons
-            name={isOpen ? 'close' : 'apps-outline'}
-            size={26}
-            color="#FFFFFF"
-          />
-        </Animated.View>
+        {!isOpen && botaoFechado !== undefined ? (
+          <View style={styles.fabFoto}>{botaoFechado}</View>
+        ) : (
+          <Animated.View style={fabAnimatedStyle}>
+            <Ionicons
+              name={isOpen ? 'close' : 'apps-outline'}
+              size={26}
+              color="#FFFFFF"
+            />
+          </Animated.View>
+        )}
       </Pressable>
     </View>
   );
@@ -266,6 +275,14 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 5,
+  },
+  fabFoto: {
+    width: BUTTON_SIZE,
+    height: BUTTON_SIZE,
+    borderRadius: BUTTON_SIZE / 2,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   itemWrapper: {
     position: 'absolute',

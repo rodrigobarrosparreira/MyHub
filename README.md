@@ -10,7 +10,8 @@ organizar agenda, finanças, tarefas da casa e mais.
 O projeto tem duas partes:
 
 - **Aplicativo** (`App.tsx`, `src/`) — React Native com Expo. Cuida das telas,
-  da navegação, da validação de formulário e das notificações.
+  da navegação, da validação de formulário, do estado global, das notificações e
+  do acesso à câmera e à galeria.
 - **Backend** (`server/`) — API REST em Node.js com banco SQLite. É o dono dos
   dados: toda criação, alteração e exclusão passa por ele.
 
@@ -26,8 +27,11 @@ O aplicativo também consulta um **serviço externo**, a
 - React Native com Expo
 - TypeScript
 - React Navigation (native stack)
-- AsyncStorage como cache local dos dados vindos do backend
+- Context API + `useReducer` para o estado global (perfil e lembretes)
+- AsyncStorage como cache local dos dados vindos do backend e para o perfil
 - expo-notifications para os avisos dos lembretes
+- expo-image-picker para a câmera e a galeria de fotos
+- expo-file-system para guardar a foto do perfil na pasta do app
 
 **Backend**
 
@@ -55,6 +59,10 @@ npx expo start
 
 Depois leia o QR Code exibido no terminal com o Expo Go.
 
+A câmera e a galeria precisam de um aparelho de verdade (o Expo Go dá conta); em
+emulador sem câmera, a tela de Perfil mostra o aviso de recurso indisponível e o
+resto do app continua funcionando.
+
 O app descobre sozinho o endereço do backend a partir do host do Metro, e mostra
 qual endereço está usando no rodapé da tela inicial. Para apontar para outro
 servidor, defina `EXPO_PUBLIC_API_URL` antes de iniciar o Expo.
@@ -69,6 +77,7 @@ servidor, defina `EXPO_PUBLIC_API_URL` antes de iniciar o Expo.
 | Exercício | `src/screens/Exercise.tsx` | Histórico de treinos de um exercício |
 | Lembretes | `src/screens/Reminders.tsx` | Lembretes com data, hora e notificação agendada |
 | Feriados | `src/screens/Holidays.tsx` | Feriados nacionais vindos da BrasilAPI, com atalho para virar lembrete |
+| Perfil | `src/screens/Profile.tsx` | Nome e foto do usuário, tirada na câmera ou escolhida na galeria |
 
 A navegação é feita por um menu circular acionado no canto inferior da tela,
 posicionado para ficar ao alcance do polegar.
@@ -104,6 +113,39 @@ credencial neste repositório. A tela trata os quatro estados da comunicação:
 carregamento, sucesso, erro (do serviço e de rede) e ausência de dados.
 Detalhes em [docs/etapa-06.md](docs/etapa-06.md).
 
+## Estado global
+
+O estado compartilhado entre telas usa **Context API + `useReducer`**, sem
+biblioteca externa. Os provedores ficam em `src/state/` e são montados por fora
+da navegação (em `App.tsx`), para o estado sobreviver à troca de telas e também
+valer para o menu circular.
+
+| Estado | Hook | Quem usa |
+|---|---|---|
+| Perfil (nome e foto) | `usePerfil()` | tela Perfil, cabeçalho do Início e botão do menu circular (todas as telas) |
+| Lembretes (lista, pendentes, próximo) | `useLembretes()` | telas de Lembretes, Feriados, Início e Perfil |
+
+As telas não alteram o estado direto: elas chamam ações (`trocarFoto`,
+`adicionar`, `alternarConcluido`, `apagar`, ...). Criar um lembrete na tela de
+Feriados, por exemplo, já atualiza o contador do Início sem nova consulta ao
+backend. Detalhes em [docs/etapa-07.md](docs/etapa-07.md).
+
+## Recursos do dispositivo
+
+| Recurso | Biblioteca | Onde | Permissão |
+|---|---|---|---|
+| Câmera e galeria de fotos | `expo-image-picker` | tela Perfil (foto do usuário) | câmera e fotos/mídia |
+| Notificações agendadas | `expo-notifications` | lembretes | notificações |
+| Armazenamento de arquivos | `expo-file-system` | cópia da foto para a pasta do app | nenhuma (pasta privada do app) |
+
+As permissões são pedidas **no momento do uso**, não na abertura do app, e os
+textos mostrados pelo sistema estão no plugin `expo-image-picker` em `app.json`.
+Todo o contato com o hardware fica em `src/device/fotos.ts`, que nunca lança
+exceção: ele devolve o resultado classificado (`ok`, `cancelado`,
+`sem-permissao`, `indisponivel`, `erro`) e a tela decide o que avisar. Negar a
+câmera não impede usar a galeria, cancelar não é tratado como erro e, se o
+recurso não existir no ambiente, o resto do app continua funcionando.
+
 ## Persistência de dados
 
 Os dados ficam no **SQLite do backend**, em `server/data/myhub.db` (arquivo
@@ -114,6 +156,10 @@ bem-sucedida. Ela é usada só para leitura, quando o servidor não responde —
 telas mostram uma faixa amarela avisando que os dados podem estar
 desatualizados.
 
+O **perfil** é a exceção: ele existe apenas no aparelho. O nome e o caminho da
+foto ficam no AsyncStorage, e a imagem em si é um arquivo copiado para a pasta
+privada do aplicativo (`<pasta do app>/perfil/`). Nada disso vai para o backend.
+
 ## Estrutura de diretórios
 
 ```
@@ -121,12 +167,14 @@ App.tsx                     navegação e menu circular
 index.js
 src/
   api/                       chamadas HTTP ao backend e à BrasilAPI
-  components/                menu circular, faixa de aviso, indicador de carga
+  components/                menu circular, avatar, faixa de aviso, indicador de carga
+  device/                    recursos do aparelho (câmera e galeria)
   hooks/                     mensagem de sucesso temporária
   navigation/                referência de navegação usada pelo menu
   notifications/             agendamento e cancelamento de notificações
   screens/                   telas do app
-  storage/                   cache local (AsyncStorage)
+  state/                     estado global (perfil e lembretes)
+  storage/                   cache local e perfil (AsyncStorage)
   types/                     tipos dos dados e das rotas
 server/
   index.js                   servidor HTTP e roteamento
@@ -142,5 +190,6 @@ docs/
   etapa-04.md                Etapa 4 — persistência local de dados
   etapa-05.md                Etapa 5 — backend e fluxo completo de negócio
   etapa-06.md                Etapa 6 — integração com a BrasilAPI
+  etapa-07.md                Etapa 7 — estado global e recursos do dispositivo
   guia-do-codigo.md          explicação do código arquivo por arquivo
 ```

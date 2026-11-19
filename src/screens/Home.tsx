@@ -8,6 +8,8 @@ import { Resumo } from "../types/resumo";
 import { buscarResumo } from "../api/resumo";
 import { API_URL } from "../api/config";
 import { descreverErro, ficouSemConexao } from "../api/http";
+import { usePerfil, useLembretes } from "../state";
+import Avatar from "../components/Avatar";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
 
@@ -21,13 +23,19 @@ function formatarDataHora(iso: string): string {
 }
 
 export default function Home({ navigation }: Props) {
+    // Dois estados globais nesta tela: o perfil (foto e nome, vindos do
+    // aparelho) e os lembretes (lista compartilhada com as telas de Lembretes e
+    // de Feriados). Nenhum dos dois é carregado aqui.
+    const { perfil, removerFoto } = usePerfil();
+    const { pendentes, proximo, recarregar } = useLembretes();
+
     const [resumo, setResumo] = useState<Resumo | null>(null);
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState<string | null>(null);
     const [semConexao, setSemConexao] = useState(false);
 
-    // O resumo é calculado pelo backend, então não tem cópia local: sem
-    // servidor, a tela mostra o erro com a opção de tentar de novo.
+    // O resumo do treino é calculado pelo backend, então não tem cópia local:
+    // sem servidor, a tela mostra o erro com a opção de tentar de novo.
     const carregar = useCallback(async (mostrarCarregando = true) => {
         if (mostrarCarregando) {
             setCarregando(true);
@@ -52,16 +60,37 @@ export default function Home({ navigation }: Props) {
         }, [carregar])
     );
 
+    const saudacao = perfil.nome === "" ? "Seu dia a dia em um lugar só." : `Olá, ${perfil.nome}!`;
+
     return (
         <ScrollView
             style={styles.container}
             contentContainerStyle={styles.conteudo}
             refreshControl={
-                <RefreshControl refreshing={false} onRefresh={() => carregar(false)} />
+                <RefreshControl
+                    refreshing={false}
+                    onRefresh={() => {
+                        carregar(false);
+                        recarregar(false);
+                    }}
+                />
             }
         >
-            <Text style={styles.titulo}>MyHub</Text>
-            <Text style={styles.subtitulo}>Seu dia a dia em um lugar só.</Text>
+            <Pressable style={styles.cabecalho} onPress={() => navigation.navigate("Profile")}>
+                <Avatar
+                    uri={perfil.fotoUri}
+                    nome={perfil.nome}
+                    tamanho={52}
+                    aoFalhar={removerFoto}
+                />
+
+                <View style={styles.cabecalhoTexto}>
+                    <Text style={styles.titulo}>MyHub</Text>
+                    <Text style={styles.subtitulo}>{saudacao}</Text>
+                </View>
+
+                <Ionicons name="chevron-forward" size={20} color="#64748B" />
+            </Pressable>
 
             {erro !== null && (
                 <Aviso
@@ -71,29 +100,31 @@ export default function Home({ navigation }: Props) {
                 />
             )}
 
-            {carregando && <Carregando texto="Falando com o servidor..." />}
+            <View style={styles.cartoes}>
+                {/* Cartão alimentado pelo estado global: criar um lembrete em
+                    qualquer tela já aparece aqui, sem nova consulta ao backend. */}
+                <Pressable style={styles.cartao} onPress={() => navigation.navigate("Reminders")}>
+                    <View style={styles.cartaoTopo}>
+                        <Ionicons name="alarm-outline" size={20} color="#0F172A" />
+                        <Text style={styles.cartaoTitulo}>Lembretes</Text>
+                    </View>
 
-            {resumo !== null && (
-                <View style={styles.cartoes}>
-                    <Pressable style={styles.cartao} onPress={() => navigation.navigate("Reminders")}>
-                        <View style={styles.cartaoTopo}>
-                            <Ionicons name="alarm-outline" size={20} color="#0F172A" />
-                            <Text style={styles.cartaoTitulo}>Lembretes</Text>
-                        </View>
+                    <Text style={styles.destaque}>
+                        {pendentes === 0
+                            ? "Nada pendente"
+                            : `${pendentes} pendente${pendentes > 1 ? "s" : ""}`}
+                    </Text>
 
-                        <Text style={styles.destaque}>
-                            {resumo.lembretesPendentes === 0
-                                ? "Nada pendente"
-                                : `${resumo.lembretesPendentes} pendente${resumo.lembretesPendentes > 1 ? "s" : ""}`}
-                        </Text>
+                    <Text style={styles.detalhe}>
+                        {proximo === null
+                            ? "Nenhum lembrete agendado."
+                            : `Próximo: ${proximo.titulo} — ${formatarDataHora(proximo.quando)}`}
+                    </Text>
+                </Pressable>
 
-                        <Text style={styles.detalhe}>
-                            {resumo.proximoLembrete === null
-                                ? "Nenhum lembrete agendado."
-                                : `Próximo: ${resumo.proximoLembrete.titulo} — ${formatarDataHora(resumo.proximoLembrete.quando)}`}
-                        </Text>
-                    </Pressable>
+                {carregando && <Carregando texto="Falando com o servidor..." />}
 
+                {resumo !== null && (
                     <Pressable style={styles.cartao} onPress={() => navigation.navigate("Gym")}>
                         <View style={styles.cartaoTopo}>
                             <Ionicons name="barbell-outline" size={20} color="#0F172A" />
@@ -112,8 +143,8 @@ export default function Home({ navigation }: Props) {
                                 : `Último: ${resumo.ultimoRegistro.exercicio} — ${resumo.ultimoRegistro.peso} kg · ${resumo.ultimoRegistro.series}x${resumo.ultimoRegistro.repeticoes}`}
                         </Text>
                     </Pressable>
-                </View>
-            )}
+                )}
+            </View>
 
             <Text style={styles.rodape}>Servidor: {API_URL}</Text>
         </ScrollView>
@@ -128,14 +159,22 @@ const styles = StyleSheet.create({
         padding: 16,
         paddingBottom: 140,
     },
+    cabecalho: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        marginBottom: 20,
+    },
+    cabecalhoTexto: {
+        flex: 1,
+    },
     titulo: {
-        fontSize: 28,
+        fontSize: 26,
         fontWeight: "bold",
         color: "#0F172A",
     },
     subtitulo: {
         color: "#64748B",
-        marginBottom: 20,
     },
     cartoes: {
         gap: 12,

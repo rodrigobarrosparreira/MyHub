@@ -6,8 +6,10 @@ export type TipoDeAviso = "erro" | "atencao" | "sucesso";
 type Props = {
     tipo: TipoDeAviso;
     texto: string;
-    /** Quando informado, mostra o botão "Tentar novamente". */
+    /** Quando informado, mostra o botão de ação da faixa. */
     aoTentarNovamente?: () => void;
+    /** Texto desse botão. Padrão: "Tentar novamente". */
+    textoDoBotao?: string;
 };
 
 const APARENCIA: Record<
@@ -20,7 +22,12 @@ const APARENCIA: Record<
 };
 
 /** Faixa de feedback usada no topo das telas (erro, aviso ou sucesso). */
-export default function Aviso({ tipo, texto, aoTentarNovamente }: Props) {
+export default function Aviso({
+    tipo,
+    texto,
+    aoTentarNovamente,
+    textoDoBotao = "Tentar novamente",
+}: Props) {
     const aparencia = APARENCIA[tipo];
 
     return (
@@ -31,7 +38,7 @@ export default function Aviso({ tipo, texto, aoTentarNovamente }: Props) {
 
             {aoTentarNovamente !== undefined && (
                 <Pressable style={styles.botao} onPress={aoTentarNovamente}>
-                    <Text style={[styles.botaoTexto, { color: aparencia.texto }]}>Tentar novamente</Text>
+                    <Text style={[styles.botaoTexto, { color: aparencia.texto }]}>{textoDoBotao}</Text>
                 </Pressable>
             )}
         </View>

@@ -12,19 +12,8 @@ import { pedirPermissao, notificacoesDisponiveis } from "../notifications/lembre
 import { useMensagem } from "../hooks/useMensagem";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
-
-function daquiUmaHora(): Date {
-    const data = new Date(Date.now() + 60 * 60 * 1000);
-    data.setSeconds(0, 0);
-    return data;
-}
-
-function formatarData(iso: string): string {
-    const data = new Date(iso);
-    const dia = data.toLocaleDateString("pt-BR");
-    const hora = data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    return dia + " às " + hora;
-}
+import { daquiUmaHora, validarNovoLembrete } from "../dominio/lembretes";
+import { formatarDataHora, formatarHora } from "../utils/formatacao";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reminders">;
 
@@ -60,15 +49,12 @@ export default function Reminders({ navigation }: Props) {
     );
 
     async function salvarNovo() {
-        const tituloLimpo = titulo.trim();
+        // A regra (título obrigatório, data no futuro) mora em
+        // src/dominio/lembretes.ts; a tela só decide como avisar.
+        const validacao = validarNovoLembrete({ titulo, texto, quando });
 
-        if (tituloLimpo === "") {
-            Alert.alert("Atenção", "O lembrete precisa de um título.");
-            return;
-        }
-
-        if (quando.getTime() <= Date.now()) {
-            Alert.alert("Atenção", "Escolha uma data e hora que ainda não passaram.");
+        if (!validacao.ok) {
+            Alert.alert("Atenção", validacao.mensagem);
             return;
         }
 
@@ -77,7 +63,7 @@ export default function Reminders({ navigation }: Props) {
         try {
             // O agendamento da notificação e a gravação no backend ficam no
             // provider (src/state/LembretesContext.tsx), não na tela.
-            await adicionar({ titulo: tituloLimpo, texto: texto.trim(), quando });
+            await adicionar(validacao.valor);
 
             limparFormulario();
             mostrar("Lembrete salvo no servidor.");
@@ -185,10 +171,7 @@ export default function Reminders({ navigation }: Props) {
                     >
                         <Ionicons name="time-outline" size={18} color="#475569" />
                         <Text>
-                            {quando.toLocaleTimeString("pt-BR", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                            })}
+                            {formatarHora(quando)}
                         </Text>
                     </Pressable>
                 </View>
@@ -234,7 +217,16 @@ export default function Reminders({ navigation }: Props) {
                     ListEmptyComponent={<Text style={styles.vazio}>Nenhum lembrete ainda.</Text>}
                     renderItem={({ item }) => (
                         <View style={[styles.card, item.concluido && styles.cardConcluido]}>
-                            <Pressable style={styles.icone} onPress={() => alternar(item)}>
+                            <Pressable
+                                style={styles.icone}
+                                onPress={() => alternar(item)}
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                    item.concluido
+                                        ? `Reabrir ${item.titulo}`
+                                        : `Concluir ${item.titulo}`
+                                }
+                            >
                                 <Ionicons
                                     name={item.concluido ? "checkmark-circle" : "ellipse-outline"}
                                     size={26}
@@ -247,10 +239,15 @@ export default function Reminders({ navigation }: Props) {
                                     {item.titulo}
                                 </Text>
                                 {item.texto !== "" && <Text style={styles.cardTexto}>{item.texto}</Text>}
-                                <Text style={styles.cardData}>{formatarData(item.quando)}</Text>
+                                <Text style={styles.cardData}>{formatarDataHora(item.quando)}</Text>
                             </View>
 
-                            <Pressable style={styles.icone} onPress={() => confirmarExclusao(item)}>
+                            <Pressable
+                                style={styles.icone}
+                                onPress={() => confirmarExclusao(item)}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Apagar ${item.titulo}`}
+                            >
                                 <Ionicons name="trash-outline" size={22} color="#DC2626" />
                             </Pressable>
                         </View>

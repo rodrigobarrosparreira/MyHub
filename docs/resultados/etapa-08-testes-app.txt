@@ -1,0 +1,376 @@
+PASS src/api/__tests__/config.test.ts
+  hostDoMetro
+    √ usa o hostUri do expoConfig (24 ms)
+    √ cai para o Expo Go (hostUri ou debuggerHost) (1 ms)
+    √ devolve null sem informação (1 ms)
+  resolverUrlDaApi
+    √ prefere a URL configurada, sem barra no final
+    √ sem configuração usa o IP do Metro na porta 3333 (1 ms)
+  API_URL
+    √ é avaliada pela regra de segurança na carga do módulo (15 ms)
+
+PASS src/dominio/__tests__/registros.test.ts
+  validarRegistro
+    √ converte os textos em números (aceitando vírgula no peso) (2 ms)
+    √ recusa { peso: '', series: '3', repeticoes: '10' } (1 ms)
+    √ recusa { peso: 'abc', series: '3', repeticoes: '10' }
+    √ recusa { peso: '10', series: '0', repeticoes: '10' }
+    √ recusa { peso: '-5', series: '3', repeticoes: '10' } (1 ms)
+    √ recusa { peso: '10', series: '2.5', repeticoes: '10' }
+    √ recusa { peso: '1001', series: '3', repeticoes: '10' } (1 ms)
+  apresentação do registro
+    √ formularioDoRegistro preenche os campos para edição
+    √ descreverRegistro (1 ms)
+    √ diferencaDePeso arredonda em duas casas e é zero sem anterior
+    √ textoDaDiferenca mostra o sinal (1 ms)
+
+PASS src/navigation/__tests__/navigationRef.test.ts
+  navigate (usado pelo menu circular, fora das telas)
+    √ não faz nada enquanto a navegação não está pronta (22 ms)
+    √ navega quando está pronta (2 ms)
+
+PASS src/screens/__tests__/Health.test.tsx
+  √ <Health /> leva à tela de Treino (364 ms)
+
+PASS src/state/__tests__/contextos.test.tsx
+  LembretesProvider
+    √ carrega do servidor e grava o cache no aparelho (55 ms)
+    √ sem servidor, usa o cache e marca o erro (11 ms)
+    √ adicionar agenda a notificação e grava no servidor (6 ms)
+    √ se o servidor recusar, a notificação agendada é cancelada (8 ms)
+    √ sem notificação agendada, a falha não tenta cancelar nada (4 ms)
+    √ concluir cancela a notificação; reabrir não; apagar remove (12 ms)
+  PerfilProvider
+    √ carrega o perfil salvo e descarta foto que não existe mais (2 ms)
+    √ definirNome, trocarFoto (apagando a antiga) e removerFoto (7 ms)
+  uso dos hooks
+    √ fora do provider dá erro explicativo (55 ms)
+    √ providers isolados funcionam com um componente de verdade (507 ms)
+
+PASS src/dominio/__tests__/feriados.test.ts
+  feriados
+    √ dataDoFeriado monta a data local às 9h, sem cair no dia anterior (3 ms)
+    √ formatarDataDoFeriado inclui o dia da semana (1 ms)
+    √ feriadosVisiveis filtra só quando pedido
+    √ montarLembreteDoFeriado cria título e texto
+    √ montarLembreteDoFeriado recusa feriado que já passou
+
+PASS src/components/__tests__/Avatar.test.tsx
+  <Avatar />
+    √ sem foto mostra as iniciais do nome (347 ms)
+    √ com foto mostra a imagem (426 ms)
+    √ se a imagem falhar, volta para as iniciais e avisa quem usa (6 ms)
+  <Carregando />
+    √ texto padrão e personalizado (59 ms)
+
+PASS src/device/__tests__/fotos.test.ts
+  escolherFoto
+    √ câmera: pede permissão, tira a foto e guarda na pasta do app (5 ms)
+    √ galeria usa a permissão de fotos (1 ms)
+    √ permissão negada (1 ms)
+    √ usuário cancelou
+    √ aparelho não devolveu imagem
+    √ cópia falhou: usa a URI temporária e avisa (1 ms)
+    √ exceção do sistema vira situação de erro (nunca lança) (1 ms)
+  arquivos guardados
+    √ recursoDeFotosDisponivel
+    √ fotoAindaExiste consulta o sistema de arquivos (1 ms)
+    √ apagarFotoGuardada só apaga o que é do app
+
+PASS src/utils/__tests__/formatacao.test.ts
+  formatacao
+    √ formatarDataHora usa dia/mês/ano e hora:minuto (36 ms)
+    √ formatarHora
+    √ contarComPlural(0, pendente) = 0 pendentes (1 ms)
+    √ contarComPlural(1, pendente) = 1 pendente (1 ms)
+    √ contarComPlural(2, pendente) = 2 pendentes (1 ms)
+    √ contarComPlural(3, exercício) = 3 exercícios
+    √ contarComPlural aceita plural irregular
+    √ lerNumero aceita vírgula e trata vazio como NaN (1 ms)
+
+PASS src/screens/__tests__/Profile.test.tsx (5.505 s)
+  <Profile />
+    √ enquanto o perfil não carregou mostra o indicador (167 ms)
+    √ salvar nome só habilita quando o nome muda (1030 ms)
+    √ apagar o nome (19 ms)
+    √ foto da câmera com sucesso (18 ms)
+    √ permissão bloqueada oferece abrir os ajustes (29 ms)
+    √ cancelar a câmera não mostra nada (10 ms)
+    √ ambiente sem câmera mostra aviso (9 ms)
+    √ remover foto com confirmação e foto que não abre (167 ms)
+    √ cartão de lembretes leva à tela de Lembretes (11 ms)
+
+PASS src/hooks/__tests__/useMensagem.test.tsx
+  useMensagem
+    √ mostra a mensagem e some depois da duração (9 ms)
+    √ uma mensagem nova reinicia o relógio (3 ms)
+    √ desmontar cancela o relógio pendente (2 ms)
+
+PASS src/api/__tests__/http.test.ts
+  requisitar
+    √ faz GET e devolve o JSON (2 ms)
+    √ envia corpo JSON e o token no cabeçalho (nunca na URL)
+    √ 204 devolve undefined
+    √ erro do servidor usa a mensagem { erro } (1 ms)
+    √ erro sem corpo JSON usa mensagem genérica (15 ms)
+    √ 401 explica o problema de token (1 ms)
+    √ falha de rede vira ErroDeApi com semConexao (1 ms)
+    √ endereço recusado pela regra de segurança nem chama o fetch (27 ms)
+    √ resposta vazia com 200 vira null (1 ms)
+    √ corpo 200 que não é JSON vira null
+  descreverErro e ficouSemConexao
+    √ descreve qualquer tipo de erro (1 ms)
+  módulos de recurso montam método e caminho corretos
+    √ listarExercicios (1 ms)
+    √ obterExercicio
+    √ criarExercicio (1 ms)
+    √ renomearExercicio (1 ms)
+    √ removerExercicio (1 ms)
+    √ criarRegistro
+    √ atualizarRegistro
+    √ removerRegistro
+    √ listarLembretes
+    √ criarLembrete
+    √ atualizarLembrete
+    √ removerLembrete (1 ms)
+    √ buscarResumo
+
+PASS src/api/__tests__/feriados.test.ts
+  buscarFeriados (BrasilAPI simulada)
+    √ usa HTTPS e devolve só os itens no formato esperado (2 ms)
+    √ recusa ano fora da faixa sem chamar a rede (25 ms)
+    √ erro da API usa a mensagem dela (1 ms)
+    √ erro sem mensagem usa texto genérico
+    √ resposta que não é lista é recusada (1 ms)
+    √ sem internet (1 ms)
+    √ descreverErroDoServico com outros erros
+
+PASS src/screens/__tests__/Exercise.test.tsx (6.151 s)
+  <Exercise />
+    √ histórico do mais novo para o mais antigo, com a diferença de peso (1348 ms)
+    √ sem servidor usa o histórico do cache (17 ms)
+    √ sem servidor e sem cache: histórico vazio (14 ms)
+    √ valida o formulário com as regras do domínio (37 ms)
+    √ registra um treino e atualiza o cache (44 ms)
+    √ edita, cancela e apaga registro (118 ms)
+    √ erros do servidor viram alerta (50 ms)
+
+PASS src/components/__tests__/Aviso.test.tsx
+  <Aviso />
+    √ mostra o texto recebido (23 ms)
+    √ sem aoTentarNovamente não mostra botão (3 ms)
+    √ chama aoTentarNovamente ao tocar no botão (50 ms)
+    √ aceita texto personalizado no botão (3 ms)
+
+PASS src/screens/__tests__/Holidays.test.tsx (6.218 s)
+  <Holidays />
+    √ busca o ano atual e mostra só os próximos por padrão (1288 ms)
+    √ desmarcar o filtro mostra o ano inteiro (34 ms)
+    √ trocar o ano faz nova consulta (47 ms)
+    √ erro de rede mostra a faixa e permite tentar de novo (25 ms)
+    √ cria lembrete a partir do feriado pelo estado global (28 ms)
+    √ feriado que já passou e falha do servidor viram alerta (27 ms)
+
+PASS src/dominio/__tests__/perfil.test.ts
+  √ saudacao (1 ms)
+  iniciaisDoNome
+    √ "Rodrigo Barros Parreira" -> "RP" (1 ms)
+    √ "  ana  " -> "A" (1 ms)
+    √ "maria clara" -> "MC"
+    √ "" -> "?"
+    √ "   " -> "?"
+  avisoDoResultadoDaFoto
+    √ foto guardada no app vira mensagem de sucesso
+    √ foto que ficou em área temporária vira aviso (1 ms)
+    √ cancelar não gera aviso
+    √ sem permissão: texto depende da origem e oferece ajustes quando bloqueado (1 ms)
+    √ indisponível e erro
+
+PASS src/storage/__tests__/storage.test.ts
+  cache de exercicios
+    √ vazio quando nada foi gravado (2 ms)
+    √ grava e lê de volta (1 ms)
+    √ conteúdo corrompido ou que não é lista vira lista vazia (1 ms)
+  cache de lembretes
+    √ vazio quando nada foi gravado
+    √ grava e lê de volta (1 ms)
+    √ conteúdo corrompido ou que não é lista vira lista vazia (1 ms)
+  perfil
+    √ perfil vazio por padrão
+    √ grava e lê (1 ms)
+    √ campos com tipo errado são descartados e JSON quebrado vira perfil vazio
+
+PASS src/dominio/__tests__/exercicios.test.ts
+  exercicios
+    √ validarNomeDoExercicio limpa espaços (1 ms)
+    √ validarNomeDoExercicio recusa vazio e nome longo
+    √ descreverUltimoRegistro usa o último da lista (1 ms)
+    √ textoDosExercicios(0) = Nenhum exercício
+    √ textoDosExercicios(1) = 1 exercício
+    √ textoDosExercicios(4) = 4 exercícios (1 ms)
+
+PASS src/screens/__tests__/Home.test.tsx (6.53 s)
+  <Home />
+    √ painel completo com resumo do servidor e estado global (1125 ms)
+    √ estado inicial sem dados (18 ms)
+    √ erro do servidor e navegação pelos cartões (25 ms)
+    √ cartão de treino leva à tela de Treino (13 ms)
+
+PASS src/api/__tests__/seguranca.test.ts
+  hostEhLocal
+    √ localhost é local (1 ms)
+    √ 127.0.0.1 é local
+    √ 10.0.2.2 é local (1 ms)
+    √ 192.168.0.10 é local
+    √ 172.16.5.4 é local
+    √ 172.31.255.1 é local
+    √ meu-pc.local é local
+    √ [::1] é local (1 ms)
+    √ brasilapi.com.br não é local
+    √ 8.8.8.8 não é local
+    √ 172.32.0.1 não é local
+    √ 192.169.0.1 não é local (1 ms)
+    √ 300.1.1.1 não é local
+    √ exemplo.com não é local
+  avaliarUrl
+    √ HTTPS é sempre permitido e seguro (3 ms)
+    √ HTTP na rede local é permitido, mas não é seguro (1 ms)
+    √ HTTP para a internet é recusado
+    √ URL malformada ou com outro protocolo é recusada (1 ms)
+    √ exigirHttps devolve a URL ou lança erro (21 ms)
+
+PASS src/notifications/__tests__/lembretes.test.ts
+  com notificações disponíveis
+    √ pede permissão, agenda e cancela (26 ms)
+    √ permissão negada (5 ms)
+  Expo Go no Android (sem notificações)
+    √ nada é agendado e nada quebra (5 ms)
+
+PASS src/state/__tests__/reducers.test.ts
+  reduzirLembretes
+    √ comecouCarregar liga o indicador (1 ms)
+    √ recebeuDoServidor troca a lista e limpa o erro (1 ms)
+    √ falhou guarda a lista do cache e o erro
+    √ adicionou, atualizou e removeu (1 ms)
+  reduzirPerfil
+    √ carregou, definiuNome e definiuFoto (1 ms)
+
+PASS src/dominio/__tests__/lembretes.test.ts
+  √ textoDosPendentes(0) = Nada pendente (1 ms)
+  √ textoDosPendentes(1) = 1 pendente
+  √ textoDosPendentes(5) = 5 pendentes (1 ms)
+  daquiUmaHora
+    √ soma uma hora e zera os segundos (1 ms)
+    √ sem argumento usa o relógio atual (1 ms)
+  validarNovoLembrete
+    √ aceita e limpa os textos
+    √ recusa título vazio
+    √ recusa título longo demais
+    √ recusa data no passado, no instante atual e data inválida (1 ms)
+  resumirLembretes
+    √ ordena, conta pendentes e acha o próximo no futuro (1 ms)
+    √ lista vazia
+    √ ordenarPorData não altera a lista original
+
+PASS src/api/__tests__/credenciais.test.ts
+  credenciais
+    √ lerTokenDaApi trata ausente e vazio como sem token (2 ms)
+    √ lerTokenDaApi lê EXPO_PUBLIC_API_TOKEN por padrão
+    √ cabecalhosDeAutenticacao monta o Bearer só quando há token (1 ms)
+
+PASS src/device/__tests__/fotosIndisponivel.test.ts
+  √ tudo degrada sem lançar exceção (2 ms)
+
+PASS src/screens/__tests__/Gym.test.tsx (6.958 s)
+  <Gym />
+    √ lista os exercícios do servidor e grava o cache (1262 ms)
+    √ sem servidor mostra o cache e a faixa amarela (11 ms)
+    √ valida o nome antes de chamar o servidor (7 ms)
+    √ cria um exercício (26 ms)
+    √ renomeia, cancela edição, abre o detalhe e apaga (39 ms)
+    √ erros ao salvar e ao apagar viram alerta (13 ms)
+
+PASS src/screens/__tests__/Reminders.test.tsx (7.035 s)
+  <Reminders />
+    √ lista vazia e aviso de ambiente sem notificações (1244 ms)
+    √ indicador de carregamento (31 ms)
+    √ sem título não chama o estado global e avisa (10 ms)
+    √ cria o lembrete com os dados limpos e mostra sucesso (25 ms)
+    √ erro ao salvar vira alerta (16 ms)
+    √ escolher data e hora pelo seletor (17 ms)
+    √ concluir, apagar (com confirmação) e atalho para feriados (27 ms)
+    √ falhas ao concluir e apagar viram alerta (9 ms)
+    √ faixa de sem conexão com botão para tentar de novo (13 ms)
+
+-----------------------|---------|----------|---------|---------|-------------------
+File                   | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-----------------------|---------|----------|---------|---------|-------------------
+All files              |   91.65 |    88.67 |   90.94 |    91.7 |                   
+ api                   |   98.52 |    99.08 |   94.11 |     100 |                   
+  config.ts            |     100 |      100 |     100 |     100 |                   
+  credenciais.ts       |     100 |      100 |     100 |     100 |                   
+  exercicios.ts        |     100 |      100 |     100 |     100 |                   
+  feriados.ts          |   97.36 |      100 |   83.33 |     100 |                   
+  http.ts              |   97.43 |    96.87 |      80 |     100 | 34                
+  lembretes.ts         |     100 |      100 |     100 |     100 |                   
+  resumo.ts            |     100 |      100 |     100 |     100 |                   
+  seguranca.ts         |     100 |      100 |     100 |     100 |                   
+ components            |   21.12 |    34.28 |   23.52 |   21.12 |                   
+  Avatar.tsx           |     100 |    88.88 |     100 |     100 | 49                
+  Aviso.tsx            |     100 |      100 |     100 |     100 |                   
+  Carregando.tsx       |     100 |      100 |     100 |     100 |                   
+  RadialMenu.tsx       |       0 |        0 |       0 |       0 | 32-227            
+ device                |   96.87 |    93.47 |     100 |   96.87 |                   
+  fotos.ts             |   96.87 |    93.47 |     100 |   96.87 | 121,230           
+ dominio               |     100 |      100 |     100 |     100 |                   
+  exercicios.ts        |     100 |      100 |     100 |     100 |                   
+  feriados.ts          |     100 |      100 |     100 |     100 |                   
+  lembretes.ts         |     100 |      100 |     100 |     100 |                   
+  perfil.ts            |     100 |      100 |     100 |     100 |                   
+  registros.ts         |     100 |      100 |     100 |     100 |                   
+  resultado.ts         |     100 |      100 |     100 |     100 |                   
+ hooks                 |     100 |      100 |     100 |     100 |                   
+  useMensagem.ts       |     100 |      100 |     100 |     100 |                   
+ navigation            |     100 |      100 |     100 |     100 |                   
+  navigationRef.ts     |     100 |      100 |     100 |     100 |                   
+ notifications         |   93.33 |    93.75 |     100 |   93.33 |                   
+  lembretes.ts         |   93.33 |    93.75 |     100 |   93.33 | 38-39             
+ screens               |   97.21 |    84.86 |   93.87 |   97.15 |                   
+  Exercise.tsx         |   97.59 |     92.1 |   95.65 |   97.46 | 75-76             
+  Gym.tsx              |   95.83 |    83.87 |   88.88 |   95.71 | 124,150,192       
+  Health.tsx           |     100 |      100 |     100 |     100 |                   
+  Holidays.tsx         |     100 |    79.31 |     100 |     100 | 45-59,159,203-209 
+  Home.tsx             |   92.59 |    82.35 |    87.5 |   92.59 | 69-70             
+  Profile.tsx          |     100 |    84.37 |     100 |     100 | 134-159           
+  Reminders.tsx        |   95.83 |    84.21 |   88.88 |   95.83 | 160,216           
+ state                 |      99 |     90.9 |     100 |   98.98 |                   
+  LembretesContext.tsx |     100 |    88.23 |     100 |     100 | 73,153            
+  PerfilContext.tsx    |    97.5 |     87.5 |     100 |    97.5 | 68                
+  index.tsx            |     100 |      100 |     100 |     100 |                   
+  lembretesReducer.ts  |     100 |      100 |     100 |     100 |                   
+  perfilReducer.ts     |     100 |      100 |     100 |     100 |                   
+ storage               |     100 |      100 |     100 |     100 |                   
+  exercicios.ts        |     100 |      100 |     100 |     100 |                   
+  lembretes.ts         |     100 |      100 |     100 |     100 |                   
+  perfil.ts            |     100 |      100 |     100 |     100 |                   
+ types                 |     100 |      100 |     100 |     100 |                   
+  feriado.ts           |       0 |        0 |       0 |       0 |                   
+  gym.ts               |       0 |        0 |       0 |       0 |                   
+  lembrete.ts          |       0 |        0 |       0 |       0 |                   
+  perfil.ts            |     100 |      100 |     100 |     100 |                   
+  resumo.ts            |       0 |        0 |       0 |       0 |                   
+ utils                 |     100 |      100 |     100 |     100 |                   
+  formatacao.ts        |     100 |      100 |     100 |     100 |                   
+-----------------------|---------|----------|---------|---------|-------------------
+
+=============================== Coverage summary ===============================
+Statements   : 91.65% ( 791/863 )
+Branches     : 88.67% ( 470/530 )
+Functions    : 90.94% ( 211/232 )
+Lines        : 91.7% ( 774/844 )
+================================================================================
+Test Suites: 28 passed, 28 total
+Tests:       205 passed, 205 total
+Snapshots:   0 total
+Time:        10.023 s
+Ran all test suites.

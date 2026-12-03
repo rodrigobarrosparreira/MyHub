@@ -6,21 +6,19 @@ import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../types/navigation";
 import { Resumo } from "../types/resumo";
 import { buscarResumo } from "../api/resumo";
-import { API_URL } from "../api/config";
+import { API_URL, SEGURANCA_DA_API } from "../api/config";
 import { descreverErro, ficouSemConexao } from "../api/http";
 import { usePerfil, useLembretes } from "../state";
 import Avatar from "../components/Avatar";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
+import { textoDosPendentes } from "../dominio/lembretes";
+import { textoDosExercicios } from "../dominio/exercicios";
+import { descreverRegistro } from "../dominio/registros";
+import { saudacao } from "../dominio/perfil";
+import { formatarDataHora } from "../utils/formatacao";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Home">;
-
-function formatarDataHora(iso: string): string {
-    const data = new Date(iso);
-    const dia = data.toLocaleDateString("pt-BR");
-    const hora = data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    return dia + " às " + hora;
-}
 
 export default function Home({ navigation }: Props) {
     // Dois estados globais nesta tela: o perfil (foto e nome, vindos do
@@ -60,8 +58,6 @@ export default function Home({ navigation }: Props) {
         }, [carregar])
     );
 
-    const saudacao = perfil.nome === "" ? "Seu dia a dia em um lugar só." : `Olá, ${perfil.nome}!`;
-
     return (
         <ScrollView
             style={styles.container}
@@ -86,7 +82,7 @@ export default function Home({ navigation }: Props) {
 
                 <View style={styles.cabecalhoTexto}>
                     <Text style={styles.titulo}>MyHub</Text>
-                    <Text style={styles.subtitulo}>{saudacao}</Text>
+                    <Text style={styles.subtitulo}>{saudacao(perfil.nome)}</Text>
                 </View>
 
                 <Ionicons name="chevron-forward" size={20} color="#64748B" />
@@ -110,9 +106,7 @@ export default function Home({ navigation }: Props) {
                     </View>
 
                     <Text style={styles.destaque}>
-                        {pendentes === 0
-                            ? "Nada pendente"
-                            : `${pendentes} pendente${pendentes > 1 ? "s" : ""}`}
+                        {textoDosPendentes(pendentes)}
                     </Text>
 
                     <Text style={styles.detalhe}>
@@ -132,21 +126,22 @@ export default function Home({ navigation }: Props) {
                         </View>
 
                         <Text style={styles.destaque}>
-                            {resumo.totalExercicios === 0
-                                ? "Nenhum exercício"
-                                : `${resumo.totalExercicios} exercício${resumo.totalExercicios > 1 ? "s" : ""}`}
+                            {textoDosExercicios(resumo.totalExercicios)}
                         </Text>
 
                         <Text style={styles.detalhe}>
                             {resumo.ultimoRegistro === null
                                 ? "Nenhum treino registrado ainda."
-                                : `Último: ${resumo.ultimoRegistro.exercicio} — ${resumo.ultimoRegistro.peso} kg · ${resumo.ultimoRegistro.series}x${resumo.ultimoRegistro.repeticoes}`}
+                                : `Último: ${resumo.ultimoRegistro.exercicio} — ${descreverRegistro(resumo.ultimoRegistro)}`}
                         </Text>
                     </Pressable>
                 )}
             </View>
 
-            <Text style={styles.rodape}>Servidor: {API_URL}</Text>
+            <Text style={styles.rodape}>
+                Servidor: {API_URL}
+                {SEGURANCA_DA_API.segura ? " · HTTPS" : " · rede local (HTTP)"}
+            </Text>
         </ScrollView>
     );
 }

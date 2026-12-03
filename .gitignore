@@ -30,8 +30,15 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# variáveis de ambiente e segredos (só os .env.example vão para o Git)
+.env
+.env.*
+!.env.example
+server/certs/
+*.crt
+
+# relatórios de cobertura de testes
+coverage/
 
 # typescript
 *.tsbuildinfo

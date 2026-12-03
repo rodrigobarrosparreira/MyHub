@@ -1,0 +1,2 @@
+ESLint: 0 erros, 0 avisos
+tsc --noEmit: nenhum erro de tipo

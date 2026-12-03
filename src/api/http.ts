@@ -1,8 +1,10 @@
-import { API_URL } from "./config";
+import { API_URL, SEGURANCA_DA_API } from "./config";
+import { cabecalhosDeAutenticacao, lerTokenDaApi } from "./credenciais";
 
 // Cliente HTTP do aplicativo. Todas as chamadas ao backend passam por aqui,
-// então o tratamento de tempo limite, de erro de rede e de erro devolvido pelo
-// servidor fica escrito em um lugar só.
+// então o tratamento de tempo limite, de erro de rede, de erro devolvido pelo
+// servidor, de autenticação e a checagem de conexão segura ficam escritos em
+// um lugar só.
 
 const TEMPO_LIMITE = 8000;
 
@@ -27,8 +29,22 @@ type Opcoes = {
 };
 
 export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
+    // Endereço HTTP fora da rede local: a requisição nem sai do aparelho.
+    if (!SEGURANCA_DA_API.permitida) {
+        throw new ErroDeApi(SEGURANCA_DA_API.motivo ?? "Endereço do servidor recusado.", null, false);
+    }
+
     const metodo = opcoes.metodo ?? "GET";
     const temCorpo = opcoes.corpo !== undefined;
+
+    const cabecalhos: Record<string, string> = {
+        Accept: "application/json",
+        ...cabecalhosDeAutenticacao(lerTokenDaApi()),
+    };
+
+    if (temCorpo) {
+        cabecalhos["Content-Type"] = "application/json";
+    }
 
     const controlador = new AbortController();
     const relogio = setTimeout(() => controlador.abort(), TEMPO_LIMITE);
@@ -38,7 +54,7 @@ export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promi
     try {
         resposta = await fetch(API_URL + caminho, {
             method: metodo,
-            headers: temCorpo ? { "Content-Type": "application/json" } : undefined,
+            headers: cabecalhos,
             body: temCorpo ? JSON.stringify(opcoes.corpo) : undefined,
             signal: controlador.signal,
         });
@@ -65,6 +81,14 @@ export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promi
         } catch {
             corpo = null;
         }
+    }
+
+    if (resposta.status === 401) {
+        throw new ErroDeApi(
+            "O servidor recusou o acesso. Confira se EXPO_PUBLIC_API_TOKEN (app) e API_TOKEN (servidor) são iguais.",
+            401,
+            false
+        );
     }
 
     if (!resposta.ok) {

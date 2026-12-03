@@ -1,102 +1,53 @@
 // Ponto de entrada do backend do MyHub.
 //
-// Sobe um servidor HTTP com o módulo nativo `node:http` e encaminha cada
-// requisição para a rota correspondente. Não há framework nem dependência
-// externa: basta `node server/index.js` (ou `npm run server` na raiz).
+// Lê a configuração (variáveis de ambiente / server/.env), abre o banco e sobe
+// o servidor. Por padrão é HTTP, para desenvolvimento na rede local; com
+// TLS_CERT_FILE e TLS_KEY_FILE definidos, sobe em HTTPS.
+//
+// Não há framework nem dependência externa: basta `npm run server` na raiz.
 
-import { createServer } from "node:http";
+// A ordem importa: config.js carrega o .env antes de db.js ler DB_PATH.
+import { carregarArquivoEnv, lerConfiguracao } from "./config.js";
 
-import { ErroHttp, responderJson } from "./http.js";
-import { caminhoDoBanco } from "./db.js";
-import { rotasDeExercicios } from "./rotas/exercicios.js";
-import { rotasDeLembretes } from "./rotas/lembretes.js";
-import { rotasDeResumo } from "./rotas/resumo.js";
+carregarArquivoEnv();
 
-const PORTA = Number(process.env.PORT) || 3333;
+const { readFileSync } = await import("node:fs");
+const { createServer: criarServidorHttp } = await import("node:http");
+const { createServer: criarServidorHttps } = await import("node:https");
+const { caminhoDoBanco } = await import("./db.js");
+const { criarAplicacao } = await import("./app.js");
 
-// 0.0.0.0 para que o celular, na mesma rede Wi-Fi, consiga alcançar o servidor.
-const ENDERECO = process.env.HOST || "0.0.0.0";
+const configuracao = lerConfiguracao();
+const https = configuracao.tls !== null;
 
-const rotas = [
-    {
-        metodo: "GET",
-        padrao: /^\/api\/health$/,
-        async acao(requisicao, resposta) {
-            responderJson(resposta, 200, { status: "ok", horario: new Date().toISOString() });
-        },
-    },
-    ...rotasDeResumo,
-    ...rotasDeExercicios,
-    ...rotasDeLembretes,
-];
-
-function aplicarCabecalhosDeCors(resposta) {
-    resposta.setHeader("Access-Control-Allow-Origin", "*");
-    resposta.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    resposta.setHeader("Access-Control-Allow-Headers", "Content-Type");
-}
-
-function procurarRota(metodo, caminho) {
-    let caminhoExiste = false;
-
-    for (const rota of rotas) {
-        const encontrado = rota.padrao.exec(caminho);
-
-        if (encontrado === null) {
-            continue;
-        }
-
-        caminhoExiste = true;
-
-        if (rota.metodo === metodo) {
-            return { rota, parametros: encontrado.slice(1).map(decodeURIComponent) };
-        }
-    }
-
-    if (caminhoExiste) {
-        throw new ErroHttp(405, "Método não permitido para este endereço.");
-    }
-
-    throw new ErroHttp(404, "Endereço não encontrado.");
-}
-
-const servidor = createServer(async (requisicao, resposta) => {
-    aplicarCabecalhosDeCors(resposta);
-
-    if (requisicao.method === "OPTIONS") {
-        resposta.writeHead(204);
-        resposta.end();
-        return;
-    }
-
-    const caminho = new URL(requisicao.url, "http://localhost").pathname.replace(/\/+$/, "") || "/";
-
-    try {
-        const { rota, parametros } = procurarRota(requisicao.method, caminho);
-
-        await rota.acao(requisicao, resposta, parametros);
-
-        console.log(`${requisicao.method} ${caminho} -> ${resposta.statusCode}`);
-    } catch (erro) {
-        const status = erro instanceof ErroHttp ? erro.status : 500;
-        const mensagem =
-            erro instanceof ErroHttp ? erro.message : "Erro inesperado no servidor.";
-
-        if (status === 500) {
-            console.error(`${requisicao.method} ${caminho} -> 500`, erro);
-        } else {
-            console.log(`${requisicao.method} ${caminho} -> ${status} (${mensagem})`);
-        }
-
-        if (!resposta.headersSent) {
-            responderJson(resposta, status, { erro: mensagem });
-        } else {
-            resposta.end();
-        }
-    }
+const atender = criarAplicacao({
+    token: configuracao.token,
+    origemCors: configuracao.origemCors,
+    https,
 });
 
-servidor.listen(PORTA, ENDERECO, () => {
-    console.log(`MyHub API ouvindo em http://localhost:${PORTA}`);
+const servidor = https
+    ? criarServidorHttps(
+          {
+              cert: readFileSync(configuracao.tls.certificado),
+              key: readFileSync(configuracao.tls.chave),
+          },
+          atender
+      )
+    : criarServidorHttp(atender);
+
+servidor.listen(configuracao.porta, configuracao.host, () => {
+    const protocolo = https ? "https" : "http";
+
+    console.log(`MyHub API ouvindo em ${protocolo}://localhost:${configuracao.porta}`);
     console.log(`Banco de dados: ${caminhoDoBanco}`);
+    console.log(
+        configuracao.token === null
+            ? "Aviso: API_TOKEN não definido — a API está aberta (aceitável só em desenvolvimento)."
+            : "Token de acesso exigido nas rotas /api (exceto /api/health)."
+    );
+
+    if (!https) {
+        console.log("Aviso: servidor em HTTP — use apenas na rede local. Em produção, configure TLS.");
+    }
 });

@@ -8,7 +8,6 @@ import {
     useRef,
 } from "react";
 import type { ReactNode } from "react";
-import { Perfil, PERFIL_VAZIO } from "../types/perfil";
 import { lerPerfil, gravarPerfil } from "../storage/perfil";
 import {
     escolherFoto,
@@ -17,6 +16,7 @@ import {
     OrigemDaFoto,
     ResultadoDaFoto,
 } from "../device/fotos";
+import { ESTADO_INICIAL_DO_PERFIL, EstadoDoPerfil, reduzirPerfil } from "./perfilReducer";
 
 // ESTADO GLOBAL 1 — PERFIL DO USUÁRIO (nome + foto)
 //
@@ -27,41 +27,12 @@ import {
 // menu nem no Início até alguém recarregar — e as telas ficariam mostrando
 // informações diferentes do mesmo usuário ao mesmo tempo.
 //
-// Mecanismo: Context API + useReducer. O reducer concentra as transições do
+// Mecanismo: Context API + useReducer. O reducer (./perfilReducer.ts) concentra as transições do
 // estado e o provider é o único lugar que grava no AsyncStorage, então não
 // existe tela escrevendo perfil por fora.
 
-type Estado = {
-    perfil: Perfil;
-    /** false até o AsyncStorage responder, para a tela não piscar o estado vazio. */
-    carregado: boolean;
-};
-
-type Acao =
-    | { tipo: "carregou"; perfil: Perfil }
-    | { tipo: "definiuNome"; nome: string }
-    | { tipo: "definiuFoto"; fotoUri: string | null };
-
-const ESTADO_INICIAL: Estado = {
-    perfil: PERFIL_VAZIO,
-    carregado: false,
-};
-
-function reduzir(estado: Estado, acao: Acao): Estado {
-    switch (acao.tipo) {
-        case "carregou":
-            return { perfil: acao.perfil, carregado: true };
-
-        case "definiuNome":
-            return { ...estado, perfil: { ...estado.perfil, nome: acao.nome } };
-
-        case "definiuFoto":
-            return { ...estado, perfil: { ...estado.perfil, fotoUri: acao.fotoUri } };
-    }
-}
-
 type ValorDoContexto = {
-    perfil: Perfil;
+    perfil: EstadoDoPerfil["perfil"];
     carregado: boolean;
     /** Grava o nome no estado global e no aparelho. */
     definirNome: (nome: string) => Promise<void>;
@@ -77,7 +48,7 @@ type ValorDoContexto = {
 const PerfilContext = createContext<ValorDoContexto | null>(null);
 
 export function PerfilProvider({ children }: { children: ReactNode }) {
-    const [estado, despachar] = useReducer(reduzir, ESTADO_INICIAL);
+    const [estado, despachar] = useReducer(reduzirPerfil, ESTADO_INICIAL_DO_PERFIL);
 
     // Espelho do caminho da foto atual. Serve para as ações saberem qual
     // arquivo apagar sem depender do valor capturado na renderização.

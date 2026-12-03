@@ -15,6 +15,13 @@ import {
 import { useMensagem } from "../hooks/useMensagem";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
+import {
+    descreverRegistro,
+    diferencaDePeso,
+    formularioDoRegistro,
+    textoDaDiferenca,
+    validarRegistro,
+} from "../dominio/registros";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Exercise">;
 
@@ -34,31 +41,40 @@ export default function Exercise({ route }: Props) {
 
     const { mensagem, mostrar } = useMensagem();
 
-    const carregar = useCallback(async () => {
-        setCarregando(true);
+    // Busca o histórico. O estado só muda nos retornos da promessa (depois da
+    // resposta); quem quiser o indicador de carga — o botão "Tentar
+    // novamente" — liga antes de chamar.
+    const buscar = useCallback(
+        () =>
+            obterExercicio(id)
+                .then(
+                    (exercicio) => {
+                        setRegistros(exercicio.registros);
+                        setErro(null);
+                        setSemConexao(false);
+                    },
+                    async (problema) => {
+                        // Sem servidor, o histórico sai do cache gravado na tela de Treino.
+                        const cache = await lerCache();
+                        const salvo = cache.find((e) => e.id === id);
 
-        try {
-            const exercicio = await obterExercicio(id);
-
-            setRegistros(exercicio.registros);
-            setErro(null);
-            setSemConexao(false);
-        } catch (problema) {
-            // Sem servidor, o histórico sai do cache gravado na tela de Treino.
-            const cache = await lerCache();
-            const salvo = cache.find((e) => e.id === id);
-
-            setRegistros(salvo === undefined ? [] : salvo.registros);
-            setErro(descreverErro(problema));
-            setSemConexao(ficouSemConexao(problema));
-        } finally {
-            setCarregando(false);
-        }
-    }, [id]);
+                        setRegistros(salvo === undefined ? [] : salvo.registros);
+                        setErro(descreverErro(problema));
+                        setSemConexao(ficouSemConexao(problema));
+                    }
+                )
+                .finally(() => setCarregando(false)),
+        [id]
+    );
 
     useEffect(() => {
-        carregar();
-    }, [carregar]);
+        buscar();
+    }, [buscar]);
+
+    function tentarDeNovo() {
+        setCarregando(true);
+        buscar();
+    }
 
     // Mantém o cache coerente com o que a tela acabou de mudar no servidor.
     async function atualizarCache(novosRegistros: Registro[]) {
@@ -71,44 +87,16 @@ export default function Exercise({ route }: Props) {
         }
     }
 
-    function lerFormulario(): { peso: number; series: number; repeticoes: number } | null {
-        const pesoNumero = Number(peso.replace(",", "."));
-        const seriesNumero = Number(series);
-        const repeticoesNumero = Number(repeticoes);
-
-        if (peso.trim() === "" || series.trim() === "" || repeticoes.trim() === "") {
-            Alert.alert("Atenção", "Preencha peso, séries e repetições.");
-            return null;
-        }
-
-        if (
-            Number.isNaN(pesoNumero) ||
-            Number.isNaN(seriesNumero) ||
-            Number.isNaN(repeticoesNumero)
-        ) {
-            Alert.alert("Atenção", "Peso, séries e repetições precisam ser números.");
-            return null;
-        }
-
-        if (pesoNumero <= 0 || seriesNumero <= 0 || repeticoesNumero <= 0) {
-            Alert.alert("Atenção", "Os valores precisam ser maiores que zero.");
-            return null;
-        }
-
-        if (!Number.isInteger(seriesNumero) || !Number.isInteger(repeticoesNumero)) {
-            Alert.alert("Atenção", "Séries e repetições precisam ser números inteiros.");
-            return null;
-        }
-
-        return { peso: pesoNumero, series: seriesNumero, repeticoes: repeticoesNumero };
-    }
-
     async function salvar() {
-        const dados = lerFormulario();
+        // Mesmas regras do backend, escritas em src/dominio/registros.ts.
+        const validacao = validarRegistro({ peso, series, repeticoes });
 
-        if (dados === null) {
+        if (!validacao.ok) {
+            Alert.alert("Atenção", validacao.mensagem);
             return;
         }
+
+        const dados = validacao.valor;
 
         setSalvando(true);
 
@@ -138,9 +126,11 @@ export default function Exercise({ route }: Props) {
     }
 
     function comecarEdicao(registro: Registro) {
-        setPeso(String(registro.peso));
-        setSeries(String(registro.series));
-        setRepeticoes(String(registro.repeticoes));
+        const formulario = formularioDoRegistro(registro);
+
+        setPeso(formulario.peso);
+        setSeries(formulario.series);
+        setRepeticoes(formulario.repeticoes);
         setEditandoId(registro.id);
     }
 
@@ -190,7 +180,7 @@ export default function Exercise({ route }: Props) {
                             ? "Sem conexão com o servidor. Mostrando o histórico salvo no aparelho."
                             : erro
                     }
-                    aoTentarNovamente={carregar}
+                    aoTentarNovamente={tentarDeNovo}
                 />
             )}
 
@@ -199,6 +189,7 @@ export default function Exercise({ route }: Props) {
                     <Text style={styles.label}>Peso (kg)</Text>
                     <TextInput
                         style={styles.input}
+                        accessibilityLabel="Peso"
                         keyboardType="decimal-pad"
                         value={peso}
                         onChangeText={setPeso}
@@ -209,6 +200,7 @@ export default function Exercise({ route }: Props) {
                     <TextInput
                         style={styles.input}
                         keyboardType="number-pad"
+                        accessibilityLabel="Séries"
                         value={series}
                         onChangeText={setSeries}
                     />
@@ -218,6 +210,7 @@ export default function Exercise({ route }: Props) {
                     <TextInput
                         style={styles.input}
                         keyboardType="number-pad"
+                        accessibilityLabel="Repetições"
                         value={repeticoes}
                         onChangeText={setRepeticoes}
                     />
@@ -256,10 +249,7 @@ export default function Exercise({ route }: Props) {
                     contentContainerStyle={styles.lista}
                     ListEmptyComponent={<Text style={styles.vazio}>Nenhum registro ainda.</Text>}
                     renderItem={({ item, index }) => {
-                        const anterior = historico[index + 1];
-                        const diferenca = anterior
-                            ? Math.round((item.peso - anterior.peso) * 100) / 100
-                            : 0;
+                        const diferenca = diferencaDePeso(item, historico[index + 1]);
 
                         return (
                             <View style={[styles.card, item.id === editandoId && styles.cardEditando]}>
@@ -268,21 +258,30 @@ export default function Exercise({ route }: Props) {
                                         {new Date(item.data).toLocaleDateString("pt-BR")}
                                     </Text>
                                     <Text style={styles.cardInfo}>
-                                        {item.peso} kg · {item.series}x{item.repeticoes}
+                                        {descreverRegistro(item)}
                                         {diferenca !== 0 && (
                                             <Text style={diferenca > 0 ? styles.subiu : styles.desceu}>
                                                 {"  "}
-                                                {diferenca > 0 ? "+" : ""}
-                                                {diferenca} kg
+                                                {textoDaDiferenca(diferenca)}
                                             </Text>
                                         )}
                                     </Text>
                                 </View>
 
-                                <Pressable style={styles.icone} onPress={() => comecarEdicao(item)}>
+                                <Pressable
+                                    style={styles.icone}
+                                    onPress={() => comecarEdicao(item)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Editar registro"
+                                >
                                     <Ionicons name="create-outline" size={22} color="#475569" />
                                 </Pressable>
-                                <Pressable style={styles.icone} onPress={() => confirmarExclusao(item)}>
+                                <Pressable
+                                    style={styles.icone}
+                                    onPress={() => confirmarExclusao(item)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Apagar registro"
+                                >
                                     <Ionicons name="trash-outline" size={22} color="#DC2626" />
                                 </Pressable>
                             </View>

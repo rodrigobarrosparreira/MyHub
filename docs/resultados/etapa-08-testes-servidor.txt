@@ -1,0 +1,93 @@
+▶ autenticação e infraestrutura
+  ✔ /api/health é pública (27.3907ms)
+  ✔ rotas protegidas recusam sem token ou com token errado (6.8815ms)
+  ✔ o token nunca aparece no log do servidor (0.2741ms)
+  ✔ cabeçalhos de segurança em toda resposta (2.883ms)
+  ✔ OPTIONS responde 204 (pré-voo de CORS) (4.8143ms)
+  ✔ 404 para endereço desconhecido e 405 para método errado (2.9646ms)
+  ✔ corpo inválido dá 400 (6.3533ms)
+  ✔ corpo grande demais dá 413 (3.9299ms)
+✔ autenticação e infraestrutura (63.5959ms)
+▶ fluxo de exercícios e registros
+  ✔ cria, lista, renomeia, registra treino, edita e apaga (17.1852ms)
+  ✔ ids inexistentes dão 404 (5.8723ms)
+✔ fluxo de exercícios e registros (23.2871ms)
+▶ fluxo de lembretes
+  ✔ cria, conclui, edita e apaga (8.7582ms)
+  ✔ recusa data no passado e campos inválidos (4.065ms)
+✔ fluxo de lembretes (13.0813ms)
+▶ extrairBearer
+  ✔ lê o token do cabeçalho Authorization (0.7455ms)
+  ✔ devolve null para cabeçalho ausente ou em outro formato (0.1179ms)
+✔ extrairBearer (1.8275ms)
+▶ tokenConfere
+  ✔ compara corretamente (0.5664ms)
+✔ tokenConfere (0.6398ms)
+▶ exigirToken
+  ✔ modo aberto (sem token configurado) deixa passar (0.2386ms)
+  ✔ token correto passa e token errado/ausente dá 401 (0.5333ms)
+✔ exigirToken (0.867ms)
+▶ aplicarCabecalhosDeSeguranca
+  ✔ aplica os cabeçalhos básicos e HSTS só em HTTPS (0.3205ms)
+✔ aplicarCabecalhosDeSeguranca (0.3978ms)
+▶ lerConfiguracao
+  ✔ usa valores padrão quando o ambiente está vazio (0.8657ms)
+  ✔ lê token, porta, TLS e CORS do ambiente (0.1203ms)
+  ✔ recusa token curto e TLS incompleto (0.1824ms)
+✔ lerConfiguracao (1.2838ms)
+▶ carregarArquivoEnv
+  ✔ devolve false quando o arquivo não existe (0.3763ms)
+  ✔ carrega as variáveis do arquivo (2.9145ms)
+✔ carregarArquivoEnv (3.4223ms)
+▶ textoObrigatorio
+  ✔ devolve o texto sem espaços nas pontas (0.7153ms)
+  ✔ recusa ausente, vazio e longo demais (0.8418ms)
+✔ textoObrigatorio (2.5128ms)
+▶ textoOpcional
+  ✔ ausente vira texto vazio (0.2955ms)
+  ✔ recusa tipo errado e texto longo (0.1633ms)
+  ✔ limpa espaços (0.0868ms)
+✔ textoOpcional (0.697ms)
+▶ numeroPositivo e inteiroPositivo
+  ✔ aceita número e texto com vírgula (0.1915ms)
+  ✔ recusa não numérico, zero, negativo e acima do máximo (0.1806ms)
+  ✔ inteiroPositivo recusa fração (0.2144ms)
+✔ numeroPositivo e inteiroPositivo (0.7263ms)
+▶ dataIso
+  ✔ normaliza para ISO (2.3344ms)
+  ✔ recusa vazio e data inválida (1.4182ms)
+✔ dataIso (3.9371ms)
+▶ booleano e textoOuNulo
+  ✔ booleano só aceita true/false (0.2426ms)
+  ✔ textoOuNulo trata vazio como nulo (0.2903ms)
+✔ booleano e textoOuNulo (0.7287ms)
+ℹ tests 35
+ℹ suites 14
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 250.6447
+ℹ start of coverage report
+ℹ ----------------------------------------------------------------
+ℹ file            | line % | branch % | funcs % | uncovered lines
+ℹ ----------------------------------------------------------------
+ℹ server          |        |          |         | 
+ℹ  app.js         |  97.12 |    76.19 |  100.00 | 88 100-101
+ℹ  config.js      | 100.00 |    94.74 |  100.00 | 
+ℹ  db.js          |  96.61 |    33.33 |  100.00 | 20-21
+ℹ  http.js        |  94.37 |    88.24 |   87.50 | 46 53-55
+ℹ  repositorios   |        |          |         | 
+ℹ   exercicios.js |  98.91 |    95.83 |  100.00 | 150-151
+ℹ   lembretes.js  |  98.00 |    81.25 |  100.00 | 70-71
+ℹ  rotas          |        |          |         | 
+ℹ   exercicios.js | 100.00 |   100.00 |  100.00 | 
+ℹ   lembretes.js  | 100.00 |   100.00 |  100.00 | 
+ℹ   resumo.js     | 100.00 |   100.00 |  100.00 | 
+ℹ  seguranca.js   | 100.00 |   100.00 |  100.00 | 
+ℹ  validacao.js   | 100.00 |   100.00 |  100.00 | 
+ℹ ----------------------------------------------------------------
+ℹ all files       |  98.70 |    93.14 |   98.46 | 
+ℹ ----------------------------------------------------------------
+ℹ end of coverage report

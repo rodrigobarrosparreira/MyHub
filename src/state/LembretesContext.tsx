@@ -10,6 +10,8 @@ import {
     removerLembrete,
 } from "../api/lembretes";
 import { agendarNotificacao, cancelarNotificacao } from "../notifications/lembretes";
+import { resumirLembretes } from "../dominio/lembretes";
+import { ESTADO_INICIAL_DOS_LEMBRETES, reduzirLembretes } from "./lembretesReducer";
 
 // ESTADO GLOBAL 2 — LEMBRETES
 //
@@ -30,74 +32,11 @@ import { agendarNotificacao, cancelarNotificacao } from "../notifications/lembre
 // concluído, apagado ou quando o servidor recusa a gravação. As telas só
 // chamam as ações e desenham o resultado.
 //
-// Mecanismo: Context API + useReducer, o mesmo de PerfilContext. Cada operação
+// Mecanismo: Context API + useReducer, o mesmo de PerfilContext. O reducer fica
+// em ./lembretesReducer.ts (função pura, testada à parte). Cada operação
 // despacha uma ação descrevendo o que mudou (adicionou, atualizou, removeu) em
 // vez de montar a lista nova na tela — assim duas operações disparadas quase ao
 // mesmo tempo não sobrescrevem uma à outra.
-
-type Estado = {
-    lista: Lembrete[];
-    carregando: boolean;
-    /** Mensagem do último erro de comunicação, ou null. */
-    erro: string | null;
-    /** true quando o erro foi o servidor não responder (aí vale o cache local). */
-    semConexao: boolean;
-    /** false até a primeira busca terminar; evita gravar cache vazio por cima do salvo. */
-    sincronizado: boolean;
-};
-
-type Acao =
-    | { tipo: "comecouCarregar" }
-    | { tipo: "recebeuDoServidor"; lista: Lembrete[] }
-    | { tipo: "falhou"; lista: Lembrete[]; erro: string; semConexao: boolean }
-    | { tipo: "adicionou"; lembrete: Lembrete }
-    | { tipo: "atualizou"; lembrete: Lembrete }
-    | { tipo: "removeu"; id: string };
-
-const ESTADO_INICIAL: Estado = {
-    lista: [],
-    carregando: true,
-    erro: null,
-    semConexao: false,
-    sincronizado: false,
-};
-
-function reduzir(estado: Estado, acao: Acao): Estado {
-    switch (acao.tipo) {
-        case "comecouCarregar":
-            return { ...estado, carregando: true };
-
-        case "recebeuDoServidor":
-            return {
-                lista: acao.lista,
-                carregando: false,
-                erro: null,
-                semConexao: false,
-                sincronizado: true,
-            };
-
-        case "falhou":
-            return {
-                lista: acao.lista,
-                carregando: false,
-                erro: acao.erro,
-                semConexao: acao.semConexao,
-                sincronizado: true,
-            };
-
-        case "adicionou":
-            return { ...estado, lista: [...estado.lista, acao.lembrete] };
-
-        case "atualizou":
-            return {
-                ...estado,
-                lista: estado.lista.map((l) => (l.id === acao.lembrete.id ? acao.lembrete : l)),
-            };
-
-        case "removeu":
-            return { ...estado, lista: estado.lista.filter((l) => l.id !== acao.id) };
-    }
-}
 
 export type DadosDoLembrete = {
     titulo: string;
@@ -126,7 +65,7 @@ type ValorDoContexto = {
 const LembretesContext = createContext<ValorDoContexto | null>(null);
 
 export function LembretesProvider({ children }: { children: ReactNode }) {
-    const [estado, despachar] = useReducer(reduzir, ESTADO_INICIAL);
+    const [estado, despachar] = useReducer(reduzirLembretes, ESTADO_INICIAL_DOS_LEMBRETES);
 
     // Busca no backend. Se o servidor não responder, cai para a última cópia
     // gravada no aparelho e marca `semConexao` para a tela avisar.
@@ -219,21 +158,17 @@ export function LembretesProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const valor = useMemo<ValorDoContexto>(() => {
-        const ordenados = [...estado.lista].sort(
-            (a, b) => new Date(a.quando).getTime() - new Date(b.quando).getTime()
-        );
-
-        const pendentes = ordenados.filter((l) => !l.concluido);
-        const agora = Date.now();
-        const futuros = pendentes.filter((l) => new Date(l.quando).getTime() > agora);
+        // As contas (ordenar, contar pendentes, achar o próximo) são regras de
+        // negócio puras e ficam em src/dominio/lembretes.ts.
+        const { ordenados, pendentes, proximo } = resumirLembretes(estado.lista);
 
         return {
             lembretes: ordenados,
             carregando: estado.carregando,
             erro: estado.erro,
             semConexao: estado.semConexao,
-            pendentes: pendentes.length,
-            proximo: futuros.length === 0 ? null : futuros[0],
+            pendentes,
+            proximo,
             recarregar,
             adicionar,
             alternarConcluido,

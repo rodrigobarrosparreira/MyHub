@@ -33,6 +33,12 @@ O aplicativo também consulta um **serviço externo**, a
 - expo-image-picker para a câmera e a galeria de fotos
 - expo-file-system para guardar a foto do perfil na pasta do app
 
+**Qualidade**
+
+- Jest + React Native Testing Library (testes de unidade e de componentes)
+- `node:test` (testes do backend, sem dependência)
+- ESLint 9 com `eslint-config-expo` e TypeScript em modo `strict`
+
 **Backend**
 
 - Node.js com o módulo nativo `node:http` (sem framework)
@@ -43,6 +49,11 @@ O aplicativo também consulta um **serviço externo**, a
 
 Requisitos: **Node.js 22 ou superior** e um celular com o Expo Go instalado, na
 mesma rede Wi-Fi do computador.
+
+Opcional: copie `.env.example` para `.env` e `server/.env.example` para
+`server/.env` para definir endereço, token de acesso e HTTPS (detalhes em
+[docs/etapa-08.md](docs/etapa-08.md)). Sem eles, tudo funciona com os valores
+padrão de desenvolvimento.
 
 Em um terminal, suba o backend:
 
@@ -65,7 +76,41 @@ resto do app continua funcionando.
 
 O app descobre sozinho o endereço do backend a partir do host do Metro, e mostra
 qual endereço está usando no rodapé da tela inicial. Para apontar para outro
-servidor, defina `EXPO_PUBLIC_API_URL` antes de iniciar o Expo.
+servidor, defina `EXPO_PUBLIC_API_URL` no `.env`. Fora da rede local o endereço
+precisa ser `https://` — o app recusa HTTP para a internet.
+
+## Testes e qualidade
+
+```bash
+npm test                 # testes do app
+npm run test:coverage    # testes do app com cobertura (mínimo 70%)
+npm run test:server      # testes do backend com cobertura (mínimo 70%)
+npm run lint             # ESLint
+npm run typecheck        # TypeScript
+npm run quality          # tudo acima, em sequência
+```
+
+| Suíte | Testes | Cobertura de linhas |
+|---|---|---|
+| App (`src/**/__tests__`) | 205 (unidade, componentes, telas, estado global) | 91,7 % |
+| Backend (`server/__tests__`) | 35 (unidade + integração HTTP com SQLite em memória) | 98,7 % |
+
+Os testes não precisam de internet, servidor ou celular: `fetch`, AsyncStorage,
+câmera, notificações e banco são simulados. Resultados completos em
+[docs/resultados/](docs/resultados/) e explicação em
+[docs/etapa-08.md](docs/etapa-08.md).
+
+## Segurança
+
+- **Sem segredos no repositório**: configuração por variáveis de ambiente
+  (`.env` e `server/.env`, ignorados pelo Git); só os `.env.example`, sem
+  valores, são versionados.
+- **Comunicação segura**: a BrasilAPI é acessada só por HTTPS (checado em
+  código); o app recusa HTTP fora da rede local; o backend pode subir em HTTPS
+  (`TLS_CERT_FILE`/`TLS_KEY_FILE`) e envia cabeçalhos de segurança
+  (`nosniff`, `no-store`, HSTS em HTTPS...).
+- **Token de acesso opcional** ao backend (`API_TOKEN`): enviado no cabeçalho
+  `Authorization: Bearer`, nunca na URL nem no log, comparado em tempo constante.
 
 ## Telas
 
@@ -84,7 +129,10 @@ posicionado para ficar ao alcance do polegar.
 
 ## API
 
-Base: `http://<ip-do-computador>:3333`
+Base: `http://<ip-do-computador>:3333` (ou `https://` com TLS configurado)
+
+Com `API_TOKEN` definido no servidor, todas as rotas exceto `/api/health`
+exigem o cabeçalho `Authorization: Bearer <token>` (sem ele: 401).
 
 | Método | Caminho |
 |---|---|
@@ -166,23 +214,30 @@ privada do aplicativo (`<pasta do app>/perfil/`). Nada disso vai para o backend.
 App.tsx                     navegação e menu circular
 index.js
 src/
-  api/                       chamadas HTTP ao backend e à BrasilAPI
+  api/                       chamadas HTTP, checagem de HTTPS e token de acesso
   components/                menu circular, avatar, faixa de aviso, indicador de carga
   device/                    recursos do aparelho (câmera e galeria)
+  dominio/                   regras de negócio puras (validações e cálculos), por funcionalidade
   hooks/                     mensagem de sucesso temporária
   navigation/                referência de navegação usada pelo menu
   notifications/             agendamento e cancelamento de notificações
   screens/                   telas do app
-  state/                     estado global (perfil e lembretes)
+  state/                     estado global (providers e reducers de perfil e lembretes)
   storage/                   cache local e perfil (AsyncStorage)
   types/                     tipos dos dados e das rotas
+  utils/                     formatação de datas, plural e números
+  **/__tests__/              testes de cada pasta
 server/
-  index.js                   servidor HTTP e roteamento
+  index.js                   sobe o servidor (HTTP ou HTTPS)
+  app.js                     roteamento e tratamento de erro
+  config.js                  configuração por variáveis de ambiente / server/.env
+  seguranca.js               token de acesso e cabeçalhos de segurança
   db.js                      SQLite e criação das tabelas
   http.js                    utilidades de requisição e resposta
   validacao.js               validação dos dados recebidos
   rotas/                     endpoints da API
   repositorios/              SQL de cada área
+  __tests__/                 testes do backend (node:test)
 docs/
   proposta.md                Etapa 1 — proposta e planejamento
   etapa-02.md                Etapa 2 — telas
@@ -191,5 +246,7 @@ docs/
   etapa-05.md                Etapa 5 — backend e fluxo completo de negócio
   etapa-06.md                Etapa 6 — integração com a BrasilAPI
   etapa-07.md                Etapa 7 — estado global e recursos do dispositivo
+  etapa-08.md                Etapa 8 — segurança, testes e qualidade de código
+  resultados/                saída das execuções de testes, cobertura e lint
   guia-do-codigo.md          explicação do código arquivo por arquivo
 ```

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
     View,
     Text,
@@ -18,18 +18,26 @@ import { useMensagem } from "../hooks/useMensagem";
 import Avatar from "../components/Avatar";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
+import { AvisoDaFoto, avisoDoResultadoDaFoto } from "../dominio/perfil";
+import { textoDosPendentes } from "../dominio/lembretes";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Profile">;
 
-type AvisoDaFoto = {
-    tipo: "erro" | "atencao";
-    texto: string;
-    /** true quando só os ajustes do aparelho resolvem (permissão bloqueada). */
-    ajustes: boolean;
-};
+export default function Profile(props: Props) {
+    const { carregado } = usePerfil();
 
-export default function Profile({ navigation }: Props) {
-    const { perfil, carregado, definirNome, trocarFoto, removerFoto } = usePerfil();
+    if (!carregado) {
+        return <Carregando texto="Carregando seu perfil..." />;
+    }
+
+    // O formulário só é montado depois que o perfil chegou do AsyncStorage.
+    // Assim o campo de nome já nasce com o valor salvo (useState inicial), sem
+    // um useEffect copiando o nome para o estado local.
+    return <PerfilCarregado {...props} />;
+}
+
+function PerfilCarregado({ navigation }: Props) {
+    const { perfil, definirNome, trocarFoto, removerFoto } = usePerfil();
     const { pendentes, proximo } = useLembretes();
     const { mensagem, mostrar } = useMensagem();
 
@@ -39,14 +47,6 @@ export default function Profile({ navigation }: Props) {
 
     const recursoDisponivel = recursoDeFotosDisponivel();
 
-    // O perfil chega do AsyncStorage depois da primeira renderização; quando
-    // chega, o campo passa a mostrar o nome salvo.
-    useEffect(() => {
-        if (carregado) {
-            setNome(perfil.nome);
-        }
-    }, [carregado, perfil.nome]);
-
     async function usarFoto(origem: OrigemDaFoto) {
         setOcupado(origem);
         setAvisoDaFoto(null);
@@ -55,48 +55,17 @@ export default function Profile({ navigation }: Props) {
 
         setOcupado(null);
 
-        switch (resultado.situacao) {
-            case "ok":
-                if (resultado.guardadaNoApp) {
-                    mostrar("Foto do perfil atualizada.");
-                } else {
-                    // A imagem aparece, mas vive em área temporária do sistema.
-                    setAvisoDaFoto({
-                        tipo: "atencao",
-                        texto:
-                            "A foto foi aplicada, mas não deu para copiá-la para a pasta do app. Ela pode ser perdida se o aparelho limpar os arquivos temporários.",
-                        ajustes: false,
-                    });
-                }
-                return;
+        // O texto de cada situação é decidido em src/dominio/perfil.ts.
+        const retorno = avisoDoResultadoDaFoto(resultado, origem);
 
-            case "cancelado":
-                // Fechar a câmera sem tirar foto é uso normal: nada muda e nada
-                // é dito ao usuário.
-                return;
+        if (retorno === null) {
+            return;
+        }
 
-            case "sem-permissao":
-                setAvisoDaFoto({
-                    tipo: "atencao",
-                    texto:
-                        origem === "camera"
-                            ? "Sem permissão de câmera. Você pode liberar o acesso ou escolher uma foto da galeria."
-                            : "Sem permissão para ver suas fotos. Você pode liberar o acesso ou tirar uma foto na câmera.",
-                    ajustes: !resultado.podePedirDeNovo,
-                });
-                return;
-
-            case "indisponivel":
-                setAvisoDaFoto({
-                    tipo: "atencao",
-                    texto: "Este ambiente não oferece câmera nem galeria. O resto do perfil funciona normalmente.",
-                    ajustes: false,
-                });
-                return;
-
-            case "erro":
-                setAvisoDaFoto({ tipo: "erro", texto: resultado.mensagem, ajustes: false });
-                return;
+        if ("sucesso" in retorno) {
+            mostrar(retorno.sucesso);
+        } else {
+            setAvisoDaFoto(retorno.aviso);
         }
     }
 
@@ -118,10 +87,6 @@ export default function Profile({ navigation }: Props) {
     async function salvarNome() {
         await definirNome(nome);
         mostrar(nome.trim() === "" ? "Nome apagado." : "Nome salvo.");
-    }
-
-    if (!carregado) {
-        return <Carregando texto="Carregando seu perfil..." />;
     }
 
     const nomeMudou = nome.trim() !== perfil.nome;
@@ -175,6 +140,7 @@ export default function Profile({ navigation }: Props) {
                     style={[styles.botao, ocupado !== null && styles.botaoDesligado]}
                     onPress={() => usarFoto("camera")}
                     disabled={ocupado !== null}
+                    accessibilityRole="button"
                 >
                     <Ionicons name="camera-outline" size={18} color="#FFFFFF" />
                     <Text style={styles.botaoTexto}>
@@ -186,6 +152,7 @@ export default function Profile({ navigation }: Props) {
                     style={[styles.botao, styles.botaoClaro, ocupado !== null && styles.botaoDesligado]}
                     onPress={() => usarFoto("galeria")}
                     disabled={ocupado !== null}
+                    accessibilityRole="button"
                 >
                     <Ionicons name="images-outline" size={18} color="#0F172A" />
                     <Text style={[styles.botaoTexto, styles.botaoTextoEscuro]}>
@@ -206,6 +173,7 @@ export default function Profile({ navigation }: Props) {
             <TextInput
                 style={styles.input}
                 placeholder="Como quer ser chamado?"
+                accessibilityLabel="Seu nome"
                 value={nome}
                 onChangeText={setNome}
                 onSubmitEditing={salvarNome}
@@ -216,6 +184,7 @@ export default function Profile({ navigation }: Props) {
                 style={[styles.botao, !nomeMudou && styles.botaoDesligado]}
                 onPress={salvarNome}
                 disabled={!nomeMudou}
+                accessibilityRole="button"
             >
                 <Text style={styles.botaoTexto}>Salvar nome</Text>
             </Pressable>
@@ -226,9 +195,7 @@ export default function Profile({ navigation }: Props) {
                 <View style={styles.cartaoTopo}>
                     <Ionicons name="alarm-outline" size={20} color="#0F172A" />
                     <Text style={styles.cartaoTitulo}>
-                        {pendentes === 0
-                            ? "Nada pendente"
-                            : `${pendentes} pendente${pendentes > 1 ? "s" : ""}`}
+                        {textoDosPendentes(pendentes)}
                     </Text>
                     <Ionicons name="chevron-forward" size={18} color="#64748B" />
                 </View>

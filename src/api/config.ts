@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { avaliarUrl } from "./seguranca";
 
 // Endereço do backend (server/).
 //
@@ -7,21 +8,24 @@ import Constants from "expo-constants";
 // Metro (o mesmo IP que o Expo Go já usa para baixar o bundle), que é sempre o
 // computador onde o servidor está rodando.
 //
-// Para apontar para outro lugar, basta definir a variável de ambiente
-// EXPO_PUBLIC_API_URL antes de iniciar o Expo. Exemplo:
-//
-//     EXPO_PUBLIC_API_URL=http://192.168.0.10:3333 npx expo start
+// Para apontar para outro lugar, defina EXPO_PUBLIC_API_URL no arquivo .env
+// (veja .env.example). Em produção o endereço precisa ser HTTPS: HTTP só é
+// aceito para a rede local (regras em ./seguranca.ts).
 
 const PORTA_PADRAO = 3333;
 
-function hostDoMetro(): string | null {
-    const configuracao = Constants.expoConfig as { hostUri?: string } | null;
-    const expoGo = Constants.expoGoConfig as
-        | { hostUri?: string; debuggerHost?: string }
-        | null;
+type ConfiguracaoDoExpo = {
+    expoConfig?: { hostUri?: string } | null;
+    expoGoConfig?: { hostUri?: string; debuggerHost?: string } | null;
+};
 
+/** Extrai o IP do computador a partir da configuração do Metro. */
+export function hostDoMetro(configuracao: ConfiguracaoDoExpo): string | null {
     const endereco =
-        configuracao?.hostUri ?? expoGo?.hostUri ?? expoGo?.debuggerHost ?? null;
+        configuracao.expoConfig?.hostUri ??
+        configuracao.expoGoConfig?.hostUri ??
+        configuracao.expoGoConfig?.debuggerHost ??
+        null;
 
     if (endereco === null) {
         return null;
@@ -32,14 +36,19 @@ function hostDoMetro(): string | null {
     return host === "" ? null : host;
 }
 
-function descobrirUrl(): string {
-    const configurada = process.env.EXPO_PUBLIC_API_URL;
-
+/** URL configurada (sem barra no final) ou, na falta dela, a do Metro. */
+export function resolverUrlDaApi(configurada: string | undefined, host: string | null): string {
     if (configurada !== undefined && configurada.trim() !== "") {
         return configurada.trim().replace(/\/+$/, "");
     }
 
-    return `http://${hostDoMetro() ?? "localhost"}:${PORTA_PADRAO}`;
+    return `http://${host ?? "localhost"}:${PORTA_PADRAO}`;
 }
 
-export const API_URL = descobrirUrl();
+export const API_URL = resolverUrlDaApi(
+    process.env.EXPO_PUBLIC_API_URL,
+    hostDoMetro(Constants as unknown as ConfiguracaoDoExpo)
+);
+
+/** Resultado da checagem de segurança do endereço, feita uma vez na abertura. */
+export const SEGURANCA_DA_API = avaliarUrl(API_URL);

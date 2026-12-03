@@ -1,4 +1,5 @@
 import { Feriado } from "../types/feriado";
+import { exigirHttps } from "./seguranca";
 
 // Integração com a BrasilAPI — serviço externo, público e sem autenticação.
 //
@@ -9,7 +10,13 @@ import { Feriado } from "../types/feriado";
 // com o backend do próprio projeto, e este fala com um serviço de terceiros,
 // que tem outro endereço, outro formato de erro e outro tempo de resposta.
 
-export const BRASIL_API_URL = "https://brasilapi.com.br/api";
+// Endereço fixo de um serviço público: não é segredo, então pode ficar no
+// código. `exigirHttps` garante que ninguém troque por HTTP sem perceber.
+export const BRASIL_API_URL = exigirHttps("https://brasilapi.com.br/api");
+
+// Faixa de anos aceita pela BrasilAPI neste endpoint.
+const ANO_MINIMO = 1900;
+const ANO_MAXIMO = 2199;
 
 const TEMPO_LIMITE = 10000;
 
@@ -49,6 +56,15 @@ function pareceFeriado(valor: unknown): valor is Feriado {
  * Erro (404): `{ "message": "...", "type": "...", "name": "NotFoundError" }`.
  */
 export async function buscarFeriados(ano: number): Promise<Feriado[]> {
+    // O ano vai para a URL: só passa se for um inteiro dentro da faixa.
+    if (!Number.isInteger(ano) || ano < ANO_MINIMO || ano > ANO_MAXIMO) {
+        throw new ErroDoServicoExterno(
+            `Ano inválido. Escolha um ano entre ${ANO_MINIMO} e ${ANO_MAXIMO}.`,
+            null,
+            false
+        );
+    }
+
     const controlador = new AbortController();
     const relogio = setTimeout(() => controlador.abort(), TEMPO_LIMITE);
 

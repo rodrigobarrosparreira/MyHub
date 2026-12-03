@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View, Text, Image, StyleSheet } from "react-native";
-import { iniciaisDoNome } from "../types/perfil";
+import { iniciaisDoNome } from "../dominio/perfil";
 
 type Props = {
     /** Caminho da foto escolhida na câmera/galeria, ou null. */
@@ -21,12 +21,11 @@ type Props = {
  * leem a mesma foto do estado global, então trocar a imagem muda os três.
  */
 export default function Avatar({ uri, nome, tamanho = 48, aoFalhar }: Props) {
-    const [falhou, setFalhou] = useState(false);
-
-    // Foto nova: vale a pena tentar exibir de novo.
-    useEffect(() => {
-        setFalhou(false);
-    }, [uri]);
+    // Guarda QUAL foto falhou, e não um simples true/false: quando chega uma
+    // foto nova, `falhou` volta a ser false sozinho, sem precisar de um
+    // useEffect para "resetar" o estado.
+    const [uriQueFalhou, setUriQueFalhou] = useState<string | null>(null);
+    const falhou = uri !== null && uri === uriQueFalhou;
 
     const circulo = {
         width: tamanho,
@@ -46,10 +45,12 @@ export default function Avatar({ uri, nome, tamanho = 48, aoFalhar }: Props) {
 
     return (
         <Image
+            testID="avatar-foto"
+            accessibilityLabel={`Foto de ${nome === "" ? "perfil" : nome}`}
             source={{ uri }}
             style={[styles.foto, circulo]}
             onError={() => {
-                setFalhou(true);
+                setUriQueFalhou(uri);
                 aoFalhar?.();
             }}
         />

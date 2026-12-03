@@ -27,9 +27,9 @@ export function criarLembrete(dados: NovoLembrete): Promise<Lembrete> {
 }
 
 export function atualizarLembrete(id: string, dados: AlteracaoDoLembrete): Promise<Lembrete> {
-    return requisitar<Lembrete>(`/api/lembretes/${id}`, { metodo: "PUT", corpo: dados });
+    return requisitar<Lembrete>(`/api/lembretes/${encodeURIComponent(id)}`, { metodo: "PUT", corpo: dados });
 }
 
 export function removerLembrete(id: string): Promise<void> {
-    return requisitar<void>(`/api/lembretes/${id}`, { metodo: "DELETE" });
+    return requisitar<void>(`/api/lembretes/${encodeURIComponent(id)}`, { metodo: "DELETE" });
 }

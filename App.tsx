@@ -1,7 +1,6 @@
-import 'react-native-gesture-handler';
-import React from 'react';
-import { StyleSheet } from 'react-native';
+// Precisa ser o primeiro import do app (inicializa o gesture handler).
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 

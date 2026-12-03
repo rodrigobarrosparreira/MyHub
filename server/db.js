@@ -12,9 +12,13 @@ import { fileURLToPath } from "node:url";
 const pastaDoServidor = dirname(fileURLToPath(import.meta.url));
 const pastaDeDados = join(pastaDoServidor, "data");
 
-mkdirSync(pastaDeDados, { recursive: true });
+// DB_PATH permite trocar o arquivo (os testes usam ":memory:", um banco que
+// só existe enquanto o processo roda e não toca no banco de verdade).
+export const caminhoDoBanco = process.env.DB_PATH || join(pastaDeDados, "myhub.db");
 
-export const caminhoDoBanco = join(pastaDeDados, "myhub.db");
+if (caminhoDoBanco !== ":memory:") {
+    mkdirSync(dirname(caminhoDoBanco), { recursive: true });
+}
 
 export const banco = new DatabaseSync(caminhoDoBanco);
 

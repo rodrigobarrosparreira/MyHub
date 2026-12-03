@@ -17,6 +17,8 @@ function obterModulo() {
     }
 
     try {
+        // require sob demanda de propósito: o módulo nativo pode não existir no ambiente.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         modulo = require("expo-notifications");
 
         if (modulo !== null && !handlerConfigurado) {

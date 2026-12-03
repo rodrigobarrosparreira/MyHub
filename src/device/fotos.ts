@@ -37,6 +37,8 @@ let arquivos: ModuloDeArquivos | null | undefined;
 function obterImagens(): ModuloDeImagens | null {
     if (imagens === undefined) {
         try {
+            // require sob demanda de propósito: o módulo nativo pode não existir no ambiente.
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
             imagens = require("expo-image-picker");
         } catch {
             imagens = null;
@@ -49,6 +51,8 @@ function obterImagens(): ModuloDeImagens | null {
 function obterArquivos(): ModuloDeArquivos | null {
     if (arquivos === undefined) {
         try {
+            // require sob demanda de propósito: o módulo nativo pode não existir no ambiente.
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
             arquivos = require("expo-file-system");
         } catch {
             arquivos = null;

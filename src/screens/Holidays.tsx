@@ -13,37 +13,12 @@ import { useLembretes } from "../state";
 import { useMensagem } from "../hooks/useMensagem";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
-
-const DIAS_DA_SEMANA = [
-    "domingo",
-    "segunda-feira",
-    "terça-feira",
-    "quarta-feira",
-    "quinta-feira",
-    "sexta-feira",
-    "sábado",
-];
-
-const HORA_DO_LEMBRETE = 9;
-
-/**
- * Converte o "2026-12-25" da API em uma data local.
- *
- * `new Date("2026-12-25")` seria interpretado como meia-noite em UTC, o que no
- * horário de Brasília cai no dia 24. Por isso os pedaços são separados na mão.
- */
-function dataDoFeriado(iso: string): Date {
-    const [ano, mes, dia] = iso.split("-").map(Number);
-
-    return new Date(ano, mes - 1, dia, HORA_DO_LEMBRETE, 0, 0, 0);
-}
-
-function formatar(data: Date): string {
-    const dia = String(data.getDate()).padStart(2, "0");
-    const mes = String(data.getMonth() + 1).padStart(2, "0");
-
-    return `${dia}/${mes}/${data.getFullYear()} · ${DIAS_DA_SEMANA[data.getDay()]}`;
-}
+import {
+    dataDoFeriado,
+    feriadosVisiveis,
+    formatarDataDoFeriado,
+    montarLembreteDoFeriado,
+} from "../dominio/feriados";
 
 export default function Holidays() {
     const [ano, setAno] = useState(new Date().getFullYear());
@@ -59,44 +34,70 @@ export default function Holidays() {
     const { adicionar } = useLembretes();
     const { mensagem, mostrar } = useMensagem();
 
-    const carregar = useCallback(async (anoBuscado: number) => {
-        setCarregando(true);
-        setErro(null);
-
-        try {
-            const lista = await buscarFeriados(anoBuscado);
-
-            setFeriados(lista);
-            setSemConexao(false);
-        } catch (problema) {
-            setFeriados([]);
-            setErro(descreverErroDoServico(problema));
-            setSemConexao(servicoForaDeAlcance(problema));
-        } finally {
-            setCarregando(false);
-        }
-    }, []);
+    // Só mexe no estado depois da resposta. `aindaValida` descarta respostas
+    // atrasadas: se o usuário trocou de ano antes de a BrasilAPI responder, a
+    // lista do ano anterior não pode sobrescrever a do ano atual.
+    const buscar = useCallback(
+        (anoBuscado: number, aindaValida: () => boolean = () => true) =>
+            buscarFeriados(anoBuscado)
+                .then(
+                    (lista) => {
+                        if (aindaValida()) {
+                            setFeriados(lista);
+                            setSemConexao(false);
+                        }
+                    },
+                    (problema) => {
+                        if (aindaValida()) {
+                            setFeriados([]);
+                            setErro(descreverErroDoServico(problema));
+                            setSemConexao(servicoForaDeAlcance(problema));
+                        }
+                    }
+                )
+                .finally(() => {
+                    if (aindaValida()) {
+                        setCarregando(false);
+                    }
+                }),
+        []
+    );
 
     useEffect(() => {
-        carregar(ano);
-    }, [ano, carregar]);
+        let ativa = true;
 
-    const visiveis = somenteProximos
-        ? feriados.filter((feriado) => dataDoFeriado(feriado.date).getTime() > Date.now())
-        : feriados;
+        buscar(ano, () => ativa);
+
+        return () => {
+            ativa = false;
+        };
+    }, [ano, buscar]);
+
+    // O indicador de carga é ligado por quem pede a consulta (troca de ano ou
+    // "tentar novamente"), e não dentro do efeito.
+    function mudarAno(novoAno: number) {
+        setCarregando(true);
+        setErro(null);
+        setAno(novoAno);
+    }
+
+    function tentarDeNovo() {
+        setCarregando(true);
+        setErro(null);
+        buscar(ano);
+    }
+
+    const visiveis = feriadosVisiveis(feriados, somenteProximos);
 
     // Usa o feriado consultado no serviço externo para criar um lembrete no
     // backend do próprio projeto: é aqui que a Etapa 6 encosta na Etapa 5.
     async function criarLembreteDoFeriado(feriado: Feriado) {
-        const quando = dataDoFeriado(feriado.date);
+        const montado = montarLembreteDoFeriado(feriado);
 
-        if (quando.getTime() <= Date.now()) {
-            Alert.alert("Atenção", "Esse feriado já passou, não dá para criar um lembrete.");
+        if (!montado.ok) {
+            Alert.alert("Atenção", montado.mensagem);
             return;
         }
-
-        const titulo = `Feriado: ${feriado.name}`;
-        const texto = `Feriado nacional em ${formatar(quando)}.`;
 
         setCriandoPara(feriado.date);
 
@@ -105,7 +106,7 @@ export default function Holidays() {
             // grava no backend e atualiza a lista que a tela de Lembretes e o
             // cartão da tela Início estão mostrando. Por isso o contador do
             // Início já muda antes de o usuário sair daqui.
-            await adicionar({ titulo, texto, quando });
+            await adicionar(montado.valor);
 
             mostrar(`Lembrete criado para ${feriado.name}.`);
         } catch (problema) {
@@ -120,13 +121,23 @@ export default function Holidays() {
             {mensagem !== null && <Aviso tipo="sucesso" texto={mensagem} />}
 
             <View style={styles.seletorDeAno}>
-                <Pressable style={styles.setaAno} onPress={() => setAno(ano - 1)}>
+                <Pressable
+                    style={styles.setaAno}
+                    onPress={() => mudarAno(ano - 1)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ano anterior"
+                >
                     <Ionicons name="chevron-back" size={22} color="#0F172A" />
                 </Pressable>
 
                 <Text style={styles.ano}>{ano}</Text>
 
-                <Pressable style={styles.setaAno} onPress={() => setAno(ano + 1)}>
+                <Pressable
+                    style={styles.setaAno}
+                    onPress={() => mudarAno(ano + 1)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Próximo ano"
+                >
                     <Ionicons name="chevron-forward" size={22} color="#0F172A" />
                 </Pressable>
             </View>
@@ -147,7 +158,7 @@ export default function Holidays() {
                 <Aviso
                     tipo={semConexao ? "atencao" : "erro"}
                     texto={erro}
-                    aoTentarNovamente={() => carregar(ano)}
+                    aoTentarNovamente={tentarDeNovo}
                 />
             )}
 
@@ -159,7 +170,7 @@ export default function Holidays() {
                     keyExtractor={(item) => `${item.date}-${item.name}`}
                     contentContainerStyle={styles.lista}
                     refreshing={false}
-                    onRefresh={() => carregar(ano)}
+                    onRefresh={tentarDeNovo}
                     ListEmptyComponent={
                         erro === null ? (
                             <View style={styles.vazio}>
@@ -185,7 +196,7 @@ export default function Holidays() {
                             <View style={styles.card}>
                                 <View style={styles.cardConteudo}>
                                     <Text style={styles.cardTitulo}>{item.name}</Text>
-                                    <Text style={styles.cardData}>{formatar(data)}</Text>
+                                    <Text style={styles.cardData}>{formatarDataDoFeriado(data)}</Text>
                                 </View>
 
                                 <Pressable

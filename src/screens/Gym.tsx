@@ -16,6 +16,7 @@ import {
 import { useMensagem } from "../hooks/useMensagem";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
+import { descreverUltimoRegistro, validarNomeDoExercicio } from "../dominio/exercicios";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Gym">;
 
@@ -61,12 +62,14 @@ export default function Gym({ navigation }: Props) {
     );
 
     async function salvar() {
-        const nomeLimpo = nome.trim();
+        const validacao = validarNomeDoExercicio(nome);
 
-        if (nomeLimpo === "") {
-            Alert.alert("Atenção", "Escreva o nome do exercício.");
+        if (!validacao.ok) {
+            Alert.alert("Atenção", validacao.mensagem);
             return;
         }
+
+        const nomeLimpo = validacao.valor;
 
         setSalvando(true);
 
@@ -167,7 +170,12 @@ export default function Gym({ navigation }: Props) {
                     </Text>
                 </Pressable>
                 {editandoId !== null && (
-                    <Pressable style={styles.botaoCancelar} onPress={cancelarEdicao}>
+                    <Pressable
+                        style={styles.botaoCancelar}
+                        onPress={cancelarEdicao}
+                        accessibilityRole="button"
+                        accessibilityLabel="Cancelar edição"
+                    >
                         <Ionicons name="close" size={20} color="#0F172A" />
                     </Pressable>
                 )}
@@ -186,8 +194,6 @@ export default function Gym({ navigation }: Props) {
                         <Text style={styles.vazio}>Nenhum exercício cadastrado ainda.</Text>
                     }
                     renderItem={({ item }) => {
-                        const ultimo = item.registros[item.registros.length - 1];
-
                         return (
                             <View style={[styles.card, item.id === editandoId && styles.cardEditando]}>
                                 <Pressable
@@ -198,16 +204,24 @@ export default function Gym({ navigation }: Props) {
                                 >
                                     <Text style={styles.cardTitulo}>{item.nome}</Text>
                                     <Text style={styles.cardInfo}>
-                                        {ultimo
-                                            ? `Último: ${ultimo.peso} kg · ${ultimo.series}x${ultimo.repeticoes}`
-                                            : "Sem registros"}
+                                        {descreverUltimoRegistro(item)}
                                     </Text>
                                 </Pressable>
 
-                                <Pressable style={styles.icone} onPress={() => comecarEdicao(item)}>
+                                <Pressable
+                                    style={styles.icone}
+                                    onPress={() => comecarEdicao(item)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Renomear ${item.nome}`}
+                                >
                                     <Ionicons name="create-outline" size={22} color="#475569" />
                                 </Pressable>
-                                <Pressable style={styles.icone} onPress={() => confirmarExclusao(item)}>
+                                <Pressable
+                                    style={styles.icone}
+                                    onPress={() => confirmarExclusao(item)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Apagar ${item.nome}`}
+                                >
                                     <Ionicons name="trash-outline" size={22} color="#DC2626" />
                                 </Pressable>
                             </View>

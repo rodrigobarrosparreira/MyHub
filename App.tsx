@@ -11,6 +11,7 @@ import Exercise from './src/screens/Exercise';
 import Reminders from './src/screens/Reminders';
 import Holidays from './src/screens/Holidays';
 import Profile from './src/screens/Profile';
+import Finances from './src/screens/Finances';
 
 import RadialMenu, { RadialMenuItem } from './src/components/RadialMenu';
 import Avatar from './src/components/Avatar';
@@ -45,6 +46,7 @@ export default function App() {
               options={{ title: 'Feriados nacionais' }}
             />
             <Stack.Screen name="Profile" component={Profile} options={{ title: 'Perfil' }} />
+            <Stack.Screen name="Finances" component={Finances} options={{ title: 'Finanças' }} />
             <Stack.Screen
               name="Exercise"
               component={Exercise}
@@ -86,6 +88,12 @@ function MenuDoApp() {
       name: 'Treino',
       icon: 'barbell-outline',
       onPress: () => navigate('Gym'),
+    },
+    {
+      id: 'finances',
+      name: 'Finanças',
+      icon: 'wallet-outline',
+      onPress: () => navigate('Finances'),
     },
     {
       id: 'reminders',

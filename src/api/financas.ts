@@ -1,0 +1,73 @@
+import { Categoria, Renda, ResultadoDaImportacao, Transacao, TransacaoImportada } from "../types/financas";
+import { requisitar } from "./http";
+
+// Chamadas do módulo de Finanças no backend.
+
+/** O servidor aceita até 300 por envio (limite de tamanho do corpo). */
+const POR_ENVIO = 200;
+
+export function listarTransacoes(mes: string): Promise<Transacao[]> {
+    return requisitar<Transacao[]>(`/api/financas/transacoes?mes=${encodeURIComponent(mes)}`);
+}
+
+/**
+ * Envia as transações lidas do CSV em partes e soma o resultado.
+ *
+ * Se uma parte falhar, as anteriores já ficaram salvas; reenviar o mesmo
+ * arquivo é seguro, porque o servidor ignora as transações repetidas.
+ */
+export async function importarTransacoes(transacoes: TransacaoImportada[]): Promise<ResultadoDaImportacao> {
+    const total: ResultadoDaImportacao = { importadas: 0, repetidas: 0 };
+
+    for (let inicio = 0; inicio < transacoes.length; inicio += POR_ENVIO) {
+        const parte = await requisitar<ResultadoDaImportacao>("/api/financas/importacoes", {
+            metodo: "POST",
+            corpo: { transacoes: transacoes.slice(inicio, inicio + POR_ENVIO) },
+        });
+
+        total.importadas += parte.importadas;
+        total.repetidas += parte.repetidas;
+    }
+
+    return total;
+}
+
+export function mudarCategoria(
+    id: string,
+    categoria: string,
+    lembrar: boolean
+): Promise<{ transacao: Transacao; alteradas: number }> {
+    return requisitar(`/api/financas/transacoes/${encodeURIComponent(id)}`, {
+        metodo: "PUT",
+        corpo: { categoria, lembrar },
+    });
+}
+
+export function removerTransacao(id: string): Promise<void> {
+    return requisitar<void>(`/api/financas/transacoes/${encodeURIComponent(id)}`, { metodo: "DELETE" });
+}
+
+export function apagarMes(mes: string): Promise<{ apagadas: number }> {
+    return requisitar(`/api/financas/transacoes?mes=${encodeURIComponent(mes)}`, { metodo: "DELETE" });
+}
+
+export function obterRenda(): Promise<Renda> {
+    return requisitar<Renda>("/api/financas/renda");
+}
+
+export function salvarRenda(renda: Renda): Promise<Renda> {
+    return requisitar<Renda>("/api/financas/renda", { metodo: "PUT", corpo: renda });
+}
+
+export function listarCategorias(): Promise<Categoria[]> {
+    return requisitar<Categoria[]>("/api/financas/categorias");
+}
+
+export function criarCategoria(nome: string): Promise<Categoria> {
+    return requisitar<Categoria>("/api/financas/categorias", { metodo: "POST", corpo: { nome } });
+}
+
+/** Exclui a categoria; as transações dela vão para "Outros". */
+export function removerCategoria(nome: string): Promise<{ movidas: number }> {
+    return requisitar(`/api/financas/categorias/${encodeURIComponent(nome)}`, { metodo: "DELETE" });
+}

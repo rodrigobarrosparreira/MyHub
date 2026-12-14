@@ -1,0 +1,382 @@
+import {
+    categorizar,
+    chaveDaDescricao,
+    descreverImportacao,
+    descreverUsoDaRenda,
+    filtrarPorCategoria,
+    detectarFormato,
+    formatarData,
+    formatarMoeda,
+    importarCsv,
+    interpretarDescricaoDoExtrato,
+    lerCsv,
+    lerData,
+    lerValor,
+    mesDe,
+    nomeDoMes,
+    resumirMes,
+    somarMeses,
+    validarNomeDaCategoria,
+    validarRenda,
+} from "../financas";
+import { Transacao } from "../../types/financas";
+
+// Arquivos de exemplo com dados INVENTADOS, no mesmo formato que o Nubank
+// exporta. Nunca use um extrato real nos testes: ele iria para o repositório.
+
+const EXTRATO = [
+    "Data,Valor,Identificador,Descrição",
+    "01/11/2026,-4.50,id-1,Compra no débito - MP *PADARIA DO BAIRRO",
+    "01/11/2026,-29.90,id-2,Compra no débito via NuPay - EBW*NETFLIX",
+    "03/11/2026,-21.50,id-3,Transferência enviada pelo Pix - EMPRESA DE ONIBUS LTDA - 00.000.000/0001-00 - BANCO EXEMPLO (0000) Agência: 1 Conta: 1-1",
+    "05/11/2026,2500.00,id-4,Transferência recebida pelo Pix - EMPRESA FICTICIA - 00.000.000/0001-00 - BANCO EXEMPLO (0000) Agência: 1 Conta: 2-2",
+    "07/11/2026,-99.99,id-5,Compra no débito - 039 - LOJA QUALQUER",
+    "10/11/2026,-800.00,id-6,Pagamento de fatura",
+    "11/11/2026,-200.00,id-7,Aplicação RDB",
+].join("\n");
+
+const FATURA = [
+    "date,title,amount",
+    "2026-11-02,iFood,45.90",
+    "2026-11-02,Uber *Trip,18.30",
+    "2026-11-02,Uber *Trip,18.30",
+    "2026-11-04,Loja de Roupas - Parcela 2/5,120.00",
+    "2026-11-06,Estorno de compra,-18.30",
+    "2026-11-10,Pagamento recebido,-800.00",
+].join("\r\n");
+
+describe("lerCsv", () => {
+    test("separa colunas, respeita aspas e descarta linhas vazias", () => {
+        expect(lerCsv('﻿a,b\r\n"x, y","diz ""oi"""\n\n')).toEqual([
+            ["a", "b"],
+            ["x, y", 'diz "oi"'],
+        ]);
+    });
+
+    test("aceita outro separador", () => {
+        expect(lerCsv("a;b\n1;2", ";")).toEqual([
+            ["a", "b"],
+            ["1", "2"],
+        ]);
+    });
+});
+
+describe("lerValor", () => {
+    test.each([
+        ["-4.50", -4.5],
+        ["45,90", 45.9],
+        ["- 1.234,56", -1234.56],
+        ["R$ 1,234.56", 1234.56],
+        ["1234", 1234],
+        ["+10", 10],
+    ])("%s -> %d", (texto, esperado) => {
+        expect(lerValor(texto)).toBe(esperado);
+    });
+
+    test.each(["", "abc", "1.2.3,4,5", "R$"])("%s não é valor", (texto) => {
+        expect(lerValor(texto)).toBeNaN();
+    });
+});
+
+describe("lerData", () => {
+    test("aceita os dois formatos do Nubank", () => {
+        expect(lerData("01/11/2026")).toBe("2026-11-01");
+        expect(lerData("2026-11-03")).toBe("2026-11-03");
+    });
+
+    test("recusa datas que não existem ou em outro formato", () => {
+        expect(lerData("31/02/2026")).toBeNull();
+        expect(lerData("1/11/2026")).toBeNull();
+        expect(lerData("ontem")).toBeNull();
+    });
+});
+
+describe("detectarFormato", () => {
+    test("reconhece pelo cabeçalho, sem ligar para acento ou maiúscula", () => {
+        expect(detectarFormato(["date", "title", "amount"])).toBe("fatura");
+        expect(detectarFormato(["Data", "Valor", "Identificador", "Descricao"])).toBe("extrato");
+        expect(detectarFormato(["nome", "valor"])).toBeNull();
+    });
+});
+
+describe("interpretarDescricaoDoExtrato", () => {
+    test("Pix guarda só o nome, sem documento nem conta", () => {
+        const resultado = interpretarDescricaoDoExtrato(
+            "Transferência enviada pelo Pix - FULANO DE TAL - •••.000.000-•• - BANCO (0000) Agência: 1 Conta: 1-1"
+        );
+
+        expect(resultado).toEqual({ forma: "Pix", descricao: "FULANO DE TAL", tipo: null });
+    });
+
+    test.each([
+        ["Compra no débito - 039 - LOJA", "Débito", "039 - LOJA", null],
+        ["Pagamento de fatura", "Fatura", "Pagamento da fatura", "interno"],
+        ["Resgate RDB", "Caixinha", "Resgate RDB", "interno"],
+        ["Dinheiro guardado", "Caixinha", "Dinheiro guardado", "interno"],
+        ["Transferência Recebida - FULANO - BANCO", "Transferência", "FULANO", null],
+        ["Pagamento de boleto efetuado - CONTA DE LUZ", "Boleto", "CONTA DE LUZ", null],
+        ["Estorno - LOJA", "Estorno", "LOJA", "gasto"],
+        ["Algo novo do banco", "Conta", "Algo novo do banco", null],
+    ])("%s", (texto, forma, descricao, tipo) => {
+        expect(interpretarDescricaoDoExtrato(texto)).toEqual({ forma, descricao, tipo });
+    });
+});
+
+describe("categorizar", () => {
+    test("usa as palavras conhecidas, da mais específica para a mais geral", () => {
+        expect(categorizar("MP *EMPORIO1018", "gasto", "Débito")).toBe("Alimentação");
+        expect(categorizar("Mercado Livre", "gasto", "Cartão")).toBe("Compras");
+        expect(categorizar("Amazon Prime", "gasto", "Cartão")).toBe("Assinaturas");
+        expect(categorizar("IOF de compra internacional", "gasto", "Cartão")).toBe("Taxas");
+        expect(categorizar("Farmácia São João", "gasto", "Cartão")).toBe("Saúde");
+    });
+
+    test("sem palavra conhecida, decide pelo tipo e pela forma", () => {
+        expect(categorizar("Pagamento da fatura", "interno", "Fatura")).toBe("Movimentação interna");
+        expect(categorizar("FULANO", "entrada", "Pix")).toBe("Receitas");
+        expect(categorizar("FULANO", "gasto", "Pix")).toBe("Transferências");
+        expect(categorizar("LOJA X", "gasto", "Débito")).toBe("Outros");
+    });
+
+    test("chave da descrição ignora parcela, acento e caixa", () => {
+        expect(chaveDaDescricao("Loja Ação - Parcela 2/5")).toBe("loja acao");
+    });
+});
+
+describe("importarCsv", () => {
+    test("lê o extrato da conta", () => {
+        const resultado = importarCsv(EXTRATO);
+
+        expect(resultado.ok).toBe(true);
+        if (!resultado.ok) return;
+
+        const { formato, transacoes, ignoradas } = resultado.valor;
+
+        expect(formato).toBe("extrato");
+        expect(ignoradas).toBe(0);
+        expect(transacoes).toHaveLength(7);
+        expect(transacoes[0]).toEqual({
+            origem: "conta",
+            identificador: "id-1",
+            data: "2026-11-01",
+            descricao: "MP *PADARIA DO BAIRRO",
+            forma: "Débito",
+            valor: -4.5,
+            tipo: "gasto",
+            categoria: "Alimentação",
+        });
+        expect(transacoes[1].categoria).toBe("Assinaturas");
+        expect(transacoes[2]).toMatchObject({ descricao: "EMPRESA DE ONIBUS LTDA", forma: "Pix", categoria: "Transferências" });
+        expect(transacoes[3]).toMatchObject({ tipo: "entrada", valor: 2500, categoria: "Receitas" });
+        expect(transacoes[5]).toMatchObject({ tipo: "interno", descricao: "Pagamento da fatura" });
+        expect(transacoes[6].tipo).toBe("interno");
+    });
+
+    test("lê a fatura: compra vira negativa, estorno abate e pagamento é interno", () => {
+        const resultado = importarCsv(FATURA);
+
+        expect(resultado.ok).toBe(true);
+        if (!resultado.ok) return;
+
+        const { formato, transacoes } = resultado.valor;
+
+        expect(formato).toBe("fatura");
+        expect(transacoes[0]).toMatchObject({
+            origem: "cartao",
+            valor: -45.9,
+            tipo: "gasto",
+            forma: "Cartão",
+            categoria: "Alimentação",
+        });
+        // Duas corridas iguais no mesmo dia continuam sendo duas transações.
+        expect(transacoes[1].identificador).toBe("2026-11-02|uber *trip|18.30|1");
+        expect(transacoes[2].identificador).toBe("2026-11-02|uber *trip|18.30|2");
+        expect(transacoes[4]).toMatchObject({ valor: 18.3, tipo: "gasto" });
+        expect(transacoes[5]).toMatchObject({ tipo: "interno", descricao: "Pagamento da fatura" });
+    });
+
+    test("reimportar o mesmo arquivo gera os mesmos identificadores", () => {
+        const primeira = importarCsv(FATURA);
+        const segunda = importarCsv(FATURA);
+
+        expect(primeira.ok && segunda.ok).toBe(true);
+        if (!primeira.ok || !segunda.ok) return;
+
+        expect(segunda.valor.transacoes.map((t) => t.identificador)).toEqual(
+            primeira.valor.transacoes.map((t) => t.identificador)
+        );
+    });
+
+    test("aceita ponto e vírgula e conta linhas inválidas", () => {
+        const resultado = importarCsv("date;title;amount\n2026-11-02;Café;5,50\nontem;Erro;1\n2026-11-03;;2");
+
+        expect(resultado.ok).toBe(true);
+        if (!resultado.ok) return;
+
+        expect(resultado.valor.transacoes).toHaveLength(1);
+        expect(resultado.valor.transacoes[0].valor).toBe(-5.5);
+        expect(resultado.valor.ignoradas).toBe(2);
+    });
+
+    test("linha do extrato sem identificador é ignorada", () => {
+        const resultado = importarCsv("Data,Valor,Identificador,Descrição\n01/11/2026,-1.00,,Compra\n01/11/2026,-1.00,x,Compra");
+
+        expect(resultado.ok && resultado.valor.ignoradas).toBe(1);
+    });
+
+    test.each([
+        ["", "O arquivo está vazio."],
+        ["nome,valor\nA,1", "Não reconheci o arquivo."],
+        ["date,title,amount\n", "O arquivo não tem nenhuma transação."],
+        ["date,title,amount\nx,y,z", "Nenhuma linha do arquivo pôde ser lida."],
+    ])("recusa arquivo inválido (%#)", (texto, mensagem) => {
+        const resultado = importarCsv(texto);
+
+        expect(resultado.ok).toBe(false);
+        if (resultado.ok) return;
+
+        expect(resultado.mensagem).toContain(mensagem);
+    });
+
+    test("recusa arquivo grande ou com linhas demais", () => {
+        const grande = importarCsv("x".repeat(2 * 1024 * 1024 + 1));
+        const comprido = importarCsv("date,title,amount\n" + "2026-11-02,A,1\n".repeat(5001));
+
+        expect(!grande.ok && grande.mensagem).toContain("grande demais");
+        expect(!comprido.ok && comprido.mensagem).toContain("linhas demais");
+    });
+
+    test("descreve a importação para a confirmação", () => {
+        const fatura = importarCsv(FATURA);
+        const umaLinha = importarCsv("date,title,amount\n2026-11-02,Café,5\nerro,x,1\nerro,y,2");
+
+        expect(fatura.ok && descreverImportacao(fatura.valor)).toBe(
+            "Fatura do cartão: 6 transações de 02/11/2026 a 10/11/2026."
+        );
+        expect(umaLinha.ok && descreverImportacao(umaLinha.valor)).toBe(
+            "Fatura do cartão: 1 transação de 02/11/2026 a 02/11/2026. 2 linhas foram ignoradas por estar incompleta."
+        );
+
+        const extrato = importarCsv("Data,Valor,Identificador,Descrição\n01/11/2026,-1.00,a,X\n01/11/2026,-1.00,,X");
+        expect(extrato.ok && descreverImportacao(extrato.valor)).toContain("1 linha foi ignorada");
+    });
+});
+
+describe("resumirMes", () => {
+    function transacao(valor: number, tipo: Transacao["tipo"], categoria: string): Transacao {
+        return {
+            id: `${valor}-${categoria}`,
+            origem: "conta",
+            identificador: "x",
+            data: "2026-11-01",
+            descricao: "x",
+            forma: "Pix",
+            valor,
+            tipo,
+            categoria,
+        };
+    }
+
+    test("soma entradas e gastos, ignora movimentação interna e agrupa por categoria", () => {
+        const resumo = resumirMes(
+            [
+                transacao(3000, "entrada", "Receitas"),
+                transacao(-100.1, "gasto", "Alimentação"),
+                transacao(-50.2, "gasto", "Alimentação"),
+                transacao(-300, "gasto", "Moradia"),
+                transacao(20, "gasto", "Compras"),
+                transacao(-800, "interno", "Movimentação interna"),
+            ],
+            { valorMensal: 1000, diaDoPagamento: 5 }
+        );
+
+        expect(resumo).toEqual({
+            entradas: 3000,
+            gastos: 430.3,
+            saldo: 2569.7,
+            porCategoria: [
+                { categoria: "Moradia", total: 300, quantidade: 1 },
+                { categoria: "Alimentação", total: 150.3, quantidade: 2 },
+            ],
+            fracaoDaRenda: 0.4303,
+        });
+    });
+
+    test("filtra pela categoria escolhida, ou devolve todas", () => {
+        const lista = [
+            transacao(-10, "gasto", "Outros"),
+            transacao(-20, "gasto", "Lazer"),
+            transacao(-30, "gasto", "Outros"),
+        ];
+
+        expect(filtrarPorCategoria(lista, "Outros").map((t) => t.valor)).toEqual([-10, -30]);
+        expect(filtrarPorCategoria(lista, null)).toBe(lista);
+        expect(filtrarPorCategoria(lista, "Saúde")).toEqual([]);
+    });
+
+    test("sem renda informada não calcula a fração", () => {
+        expect(resumirMes([], { valorMensal: 0, diaDoPagamento: null }).fracaoDaRenda).toBeNull();
+    });
+});
+
+describe("descreverUsoDaRenda", () => {
+    test("três situações", () => {
+        expect(descreverUsoDaRenda(null)).toContain("Informe sua renda");
+        expect(descreverUsoDaRenda(0.454)).toBe("45% da renda já foi gasto.");
+        expect(descreverUsoDaRenda(1.2)).toBe("Os gastos passaram a renda em 20%.");
+    });
+});
+
+describe("validarRenda", () => {
+    test("aceita valor em reais e dia opcional", () => {
+        expect(validarRenda("3.500,00", "5")).toEqual({ ok: true, valor: { valorMensal: 3500, diaDoPagamento: 5 } });
+        expect(validarRenda("", "")).toEqual({ ok: true, valor: { valorMensal: 0, diaDoPagamento: null } });
+    });
+
+    test.each([
+        ["abc", "", "Digite a renda"],
+        ["-10", "", "Digite a renda"],
+        ["99999999", "", "alto demais"],
+        ["3000", "32", "de 1 a 31"],
+        ["3000", "1.5", "de 1 a 31"],
+    ])("recusa %s / %s", (valor, dia, mensagem) => {
+        const resultado = validarRenda(valor, dia);
+
+        expect(!resultado.ok && resultado.mensagem).toContain(mensagem);
+    });
+});
+
+describe("meses e formatação", () => {
+    test("mês atual, soma de meses e nome", () => {
+        expect(mesDe(new Date(2026, 10, 15))).toBe("2026-11");
+        expect(somarMeses("2026-12", 1)).toBe("2027-01");
+        expect(somarMeses("2026-01", -1)).toBe("2025-12");
+        expect(nomeDoMes("2026-03")).toBe("Março de 2026");
+        expect(formatarData("2026-11-05")).toBe("05/11/2026");
+    });
+
+    test("formata dinheiro em reais", () => {
+        expect(formatarMoeda(1234.5)).toBe("R$ 1.234,50");
+        expect(formatarMoeda(-20)).toBe("-R$ 20,00");
+        expect(formatarMoeda(0)).toBe("R$ 0,00");
+        expect(formatarMoeda(1000000)).toBe("R$ 1.000.000,00");
+    });
+});
+
+describe("validarNomeDaCategoria", () => {
+    const existentes = ["Saúde", "Outros"];
+
+    test("limpa espaços e aceita nome novo", () => {
+        expect(validarNomeDaCategoria("  Pets   e vet ", existentes)).toEqual({ ok: true, valor: "Pets e vet" });
+    });
+
+    test.each([
+        ["", "Escreva o nome"],
+        ["x".repeat(31), "no máximo 30"],
+        ["SAUDE", 'Já existe a categoria "Saúde"'],
+    ])("recusa %s", (nome, mensagem) => {
+        const resultado = validarNomeDaCategoria(nome, existentes);
+
+        expect(!resultado.ok && resultado.mensagem).toContain(mensagem);
+    });
+});

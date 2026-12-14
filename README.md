@@ -31,7 +31,8 @@ O aplicativo também consulta um **serviço externo**, a
 - AsyncStorage como cache local dos dados vindos do backend e para o perfil
 - expo-notifications para os avisos dos lembretes
 - expo-image-picker para a câmera e a galeria de fotos
-- expo-file-system para guardar a foto do perfil na pasta do app
+- expo-file-system para guardar a foto do perfil e ler o CSV importado
+- expo-document-picker para escolher o CSV do Nubank
 
 **Qualidade**
 
@@ -92,8 +93,8 @@ npm run quality          # tudo acima, em sequência
 
 | Suíte | Testes | Cobertura de linhas |
 |---|---|---|
-| App (`src/**/__tests__`) | 205 (unidade, componentes, telas, estado global) | 91,7 % |
-| Backend (`server/__tests__`) | 35 (unidade + integração HTTP com SQLite em memória) | 98,7 % |
+| App (`src/**/__tests__`) | 281 (unidade, componentes, telas, estado global) | 93,9 % |
+| Backend (`server/__tests__`) | 45 (unidade + integração HTTP com SQLite em memória) | 98,5 % |
 
 Os testes não precisam de internet, servidor ou celular: `fetch`, AsyncStorage,
 câmera, notificações e banco são simulados. Resultados completos em
@@ -123,6 +124,7 @@ câmera, notificações e banco são simulados. Resultados completos em
 | Lembretes | `src/screens/Reminders.tsx` | Lembretes com data, hora e notificação agendada |
 | Feriados | `src/screens/Holidays.tsx` | Feriados nacionais vindos da BrasilAPI, com atalho para virar lembrete |
 | Perfil | `src/screens/Profile.tsx` | Nome e foto do usuário, tirada na câmera ou escolhida na galeria |
+| Finanças | `src/screens/Finances.tsx` | Renda mensal, importação do CSV do Nubank (fatura e extrato), gastos do mês por categoria, categorias próprias |
 
 A navegação é feita por um menu circular acionado no canto inferior da tela,
 posicionado para ficar ao alcance do polegar.
@@ -144,6 +146,12 @@ exigem o cabeçalho `Authorization: Bearer <token>` (sem ele: 401).
 | PUT DELETE | `/api/exercicios/{id}/registros/{registroId}` |
 | GET POST | `/api/lembretes` |
 | PUT DELETE | `/api/lembretes/{id}` |
+| GET DELETE | `/api/financas/transacoes?mes=AAAA-MM` |
+| PUT DELETE | `/api/financas/transacoes/{id}` |
+| POST | `/api/financas/importacoes` |
+| GET PUT | `/api/financas/renda` |
+| GET POST | `/api/financas/categorias` |
+| DELETE | `/api/financas/categorias/{nome}` |
 
 Erros são devolvidos como `{ "erro": "mensagem" }`. Detalhes em
 [docs/etapa-05.md](docs/etapa-05.md).
@@ -184,7 +192,8 @@ backend. Detalhes em [docs/etapa-07.md](docs/etapa-07.md).
 |---|---|---|---|
 | Câmera e galeria de fotos | `expo-image-picker` | tela Perfil (foto do usuário) | câmera e fotos/mídia |
 | Notificações agendadas | `expo-notifications` | lembretes | notificações |
-| Armazenamento de arquivos | `expo-file-system` | cópia da foto para a pasta do app | nenhuma (pasta privada do app) |
+| Armazenamento de arquivos | `expo-file-system` | cópia da foto para a pasta do app; leitura do CSV | nenhuma (pasta privada do app) |
+| Seletor de arquivos | `expo-document-picker` | tela Finanças (CSV do Nubank) | nenhuma (o sistema abre o seletor) |
 
 As permissões são pedidas **no momento do uso**, não na abertura do app, e os
 textos mostrados pelo sistema estão no plugin `expo-image-picker` em `app.json`.

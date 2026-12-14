@@ -56,4 +56,73 @@ banco.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_lembretes_quando
         ON lembretes (quando);
+
+    -- Finanças. "valor" segue a convenção do extrato: negativo = saiu dinheiro.
+    -- O par (origem, identificador) impede importar a mesma transação duas vezes.
+    CREATE TABLE IF NOT EXISTS transacoes (
+        id            TEXT PRIMARY KEY,
+        origem        TEXT NOT NULL CHECK (origem IN ('cartao', 'conta')),
+        identificador TEXT NOT NULL,
+        data          TEXT NOT NULL,
+        descricao     TEXT NOT NULL,
+        forma         TEXT NOT NULL,
+        valor         REAL NOT NULL,
+        tipo          TEXT NOT NULL CHECK (tipo IN ('gasto', 'entrada', 'interno')),
+        categoria     TEXT NOT NULL,
+        importado_em  TEXT NOT NULL,
+        UNIQUE (origem, identificador)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_transacoes_data
+        ON transacoes (data);
+
+    -- Categoria escolhida pelo usuário para um estabelecimento: vale para as
+    -- próximas importações. "chave" é a descrição normalizada.
+    CREATE TABLE IF NOT EXISTS regras_de_categoria (
+        chave     TEXT PRIMARY KEY,
+        categoria TEXT NOT NULL
+    );
+
+    -- Valores avulsos de configuração (renda mensal, marcações internas).
+    CREATE TABLE IF NOT EXISTS configuracoes (
+        chave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL
+    );
+
+    -- Categorias de gasto: as padrão e as criadas pelo usuário. Qualquer uma
+    -- pode ser excluída, menos as essenciais (ver repositorios/financas.js).
+    CREATE TABLE IF NOT EXISTS categorias (
+        nome      TEXT PRIMARY KEY,
+        criada_em TEXT NOT NULL
+    );
 `);
+
+/** Categorias com que o app começa. */
+export const CATEGORIAS_PADRAO = [
+    "Alimentação",
+    "Transporte",
+    "Moradia",
+    "Saúde",
+    "Educação",
+    "Assinaturas",
+    "Compras",
+    "Lazer",
+    "Taxas",
+    "Transferências",
+    "Receitas",
+    "Movimentação interna",
+    "Outros",
+];
+
+// As categorias padrão entram só uma vez. Sem essa marcação, uma categoria
+// padrão excluída pelo usuário voltaria toda vez que o servidor reiniciasse.
+if (banco.prepare("SELECT 1 FROM configuracoes WHERE chave = 'categorias_iniciadas'").get() === undefined) {
+    const inserir = banco.prepare("INSERT OR IGNORE INTO categorias (nome, criada_em) VALUES (?, ?)");
+    const agora = new Date().toISOString();
+
+    for (const nome of CATEGORIAS_PADRAO) {
+        inserir.run(nome, agora);
+    }
+
+    banco.prepare("INSERT INTO configuracoes (chave, valor) VALUES ('categorias_iniciadas', 'sim')").run();
+}

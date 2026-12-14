@@ -11,4 +11,10 @@ export type Resumo = {
     ultimoRegistro: RegistroComExercicio | null;
     lembretesPendentes: number;
     proximoLembrete: Lembrete | null;
+    financas: {
+        /** Total gasto no mês atual (número positivo). */
+        gastosDoMes: number;
+        /** Renda mensal informada; 0 quando não foi informada. */
+        rendaMensal: number;
+    };
 };

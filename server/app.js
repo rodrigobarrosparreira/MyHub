@@ -4,6 +4,7 @@
 import { ErroHttp, responderJson } from "./http.js";
 import { aplicarCabecalhosDeSeguranca, exigirToken } from "./seguranca.js";
 import { rotasDeExercicios } from "./rotas/exercicios.js";
+import { rotasDeFinancas } from "./rotas/financas.js";
 import { rotasDeLembretes } from "./rotas/lembretes.js";
 import { rotasDeResumo } from "./rotas/resumo.js";
 
@@ -21,6 +22,7 @@ const rotas = [
     ...rotasDeResumo,
     ...rotasDeExercicios,
     ...rotasDeLembretes,
+    ...rotasDeFinancas,
 ];
 
 export function procurarRota(metodo, caminho) {

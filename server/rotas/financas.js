@@ -1,0 +1,222 @@
+// Rotas do módulo de Finanças.
+//
+// O CSV é lido no aplicativo (src/dominio/financas.ts); o servidor recebe as
+// transações já interpretadas, confere cada campo e grava.
+
+import { ErroHttp, lerCorpo, responderJson, responderSemConteudo } from "../http.js";
+import { booleano, textoObrigatorio } from "../validacao.js";
+import * as repositorio from "../repositorios/financas.js";
+
+const ORIGENS = ["cartao", "conta"];
+const TIPOS = ["gasto", "entrada", "interno"];
+
+// Tamanho máximo do nome de uma categoria.
+const TAMANHO_DO_NOME = 30;
+
+// O app manda a importação em partes; cada parte cabe no limite de 100 KB do corpo.
+export const TRANSACOES_POR_ENVIO = 300;
+
+function mesDaUrl(requisicao) {
+    const mes = new URL(requisicao.url, "http://localhost").searchParams.get("mes");
+
+    return validarMes(mes);
+}
+
+function validarMes(mes) {
+    if (typeof mes !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) {
+        throw new ErroHttp(400, 'Informe o mês no formato AAAA-MM (ex.: "mes=2026-11").');
+    }
+
+    return mes;
+}
+
+function umDe(valor, opcoes, campo) {
+    if (!opcoes.includes(valor)) {
+        throw new ErroHttp(400, `O campo "${campo}" tem um valor inválido.`);
+    }
+
+    return valor;
+}
+
+function dataDoDia(valor, campo) {
+    if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+        throw new ErroHttp(400, `O campo "${campo}" deve estar no formato AAAA-MM-DD.`);
+    }
+
+    const data = new Date(`${valor}T00:00:00Z`);
+
+    if (Number.isNaN(data.getTime()) || data.toISOString().slice(0, 10) !== valor) {
+        throw new ErroHttp(400, `O campo "${campo}" não contém uma data válida.`);
+    }
+
+    return valor;
+}
+
+function valorEmReais(valor, campo) {
+    if (typeof valor !== "number" || !Number.isFinite(valor) || Math.abs(valor) > 10_000_000) {
+        throw new ErroHttp(400, `O campo "${campo}" deve ser um valor em reais.`);
+    }
+
+    return Math.round(valor * 100) / 100;
+}
+
+function lerTransacao(item, posicao) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+        throw new ErroHttp(400, `A transação ${posicao} não é um objeto.`);
+    }
+
+    return {
+        origem: umDe(item.origem, ORIGENS, "origem"),
+        identificador: textoObrigatorio(item.identificador, "identificador", 300),
+        data: dataDoDia(item.data, "data"),
+        descricao: textoObrigatorio(item.descricao, "descrição", 200),
+        forma: textoObrigatorio(item.forma, "forma", 40),
+        valor: valorEmReais(item.valor, "valor"),
+        tipo: umDe(item.tipo, TIPOS, "tipo"),
+        // Categoria que não existe mais (o usuário excluiu) vira "Outros" ao gravar.
+        categoria: textoObrigatorio(item.categoria, "categoria", TAMANHO_DO_NOME),
+    };
+}
+
+function lerRenda(corpo) {
+    const valorMensal = corpo.valorMensal;
+    const dia = corpo.diaDoPagamento ?? null;
+
+    if (typeof valorMensal !== "number" || !Number.isFinite(valorMensal) || valorMensal < 0 || valorMensal > 10_000_000) {
+        throw new ErroHttp(400, 'O campo "valorMensal" deve ser um valor em reais.');
+    }
+
+    if (dia !== null && (!Number.isInteger(dia) || dia < 1 || dia > 31)) {
+        throw new ErroHttp(400, 'O campo "diaDoPagamento" deve ser um número de 1 a 31.');
+    }
+
+    return { valorMensal: Math.round(valorMensal * 100) / 100, diaDoPagamento: dia };
+}
+
+export const rotasDeFinancas = [
+    {
+        metodo: "GET",
+        padrao: /^\/api\/financas\/categorias$/,
+        async acao(requisicao, resposta) {
+            responderJson(resposta, 200, repositorio.listarCategorias());
+        },
+    },
+    {
+        metodo: "POST",
+        padrao: /^\/api\/financas\/categorias$/,
+        async acao(requisicao, resposta) {
+            const corpo = await lerCorpo(requisicao);
+            const nome = textoObrigatorio(corpo.nome, "nome", TAMANHO_DO_NOME).replace(/\s+/g, " ");
+            const parecida = repositorio.categoriaParecida(nome);
+
+            if (parecida !== null) {
+                throw new ErroHttp(409, `Já existe a categoria "${parecida}".`);
+            }
+
+            if (repositorio.contarCategorias() >= repositorio.MAXIMO_DE_CATEGORIAS) {
+                throw new ErroHttp(400, `Você pode ter no máximo ${repositorio.MAXIMO_DE_CATEGORIAS} categorias.`);
+            }
+
+            responderJson(resposta, 201, repositorio.criarCategoria(nome));
+        },
+    },
+    {
+        metodo: "DELETE",
+        padrao: /^\/api\/financas\/categorias\/([^/]+)$/,
+        async acao(requisicao, resposta, [nome]) {
+            if (repositorio.CATEGORIAS_FIXAS.includes(nome)) {
+                throw new ErroHttp(400, `A categoria "${nome}" é usada pelo app e não pode ser excluída.`);
+            }
+
+            if (!repositorio.existeCategoria(nome)) {
+                throw new ErroHttp(404, "Categoria não encontrada.");
+            }
+
+            responderJson(resposta, 200, { movidas: repositorio.removerCategoria(nome) });
+        },
+    },
+    {
+        metodo: "GET",
+        padrao: /^\/api\/financas\/transacoes$/,
+        async acao(requisicao, resposta) {
+            responderJson(resposta, 200, repositorio.listarTransacoes(mesDaUrl(requisicao)));
+        },
+    },
+    {
+        metodo: "DELETE",
+        padrao: /^\/api\/financas\/transacoes$/,
+        async acao(requisicao, resposta) {
+            const apagadas = repositorio.removerTransacoesDoMes(mesDaUrl(requisicao));
+
+            responderJson(resposta, 200, { apagadas });
+        },
+    },
+    {
+        metodo: "POST",
+        padrao: /^\/api\/financas\/importacoes$/,
+        async acao(requisicao, resposta) {
+            const corpo = await lerCorpo(requisicao);
+
+            if (!Array.isArray(corpo.transacoes) || corpo.transacoes.length === 0) {
+                throw new ErroHttp(400, 'O campo "transacoes" deve ser uma lista com pelo menos um item.');
+            }
+
+            if (corpo.transacoes.length > TRANSACOES_POR_ENVIO) {
+                throw new ErroHttp(400, `Envie no máximo ${TRANSACOES_POR_ENVIO} transações por vez.`);
+            }
+
+            // Tudo é conferido antes de gravar: um item inválido recusa o envio inteiro.
+            const transacoes = corpo.transacoes.map((item, i) => lerTransacao(item, i + 1));
+
+            responderJson(resposta, 201, repositorio.importarTransacoes(transacoes));
+        },
+    },
+    {
+        metodo: "PUT",
+        padrao: /^\/api\/financas\/transacoes\/([^/]+)$/,
+        async acao(requisicao, resposta, [id]) {
+            const corpo = await lerCorpo(requisicao);
+            const categoria = textoObrigatorio(corpo.categoria, "categoria", TAMANHO_DO_NOME);
+
+            if (!repositorio.existeCategoria(categoria)) {
+                throw new ErroHttp(400, `A categoria "${categoria}" não existe.`);
+            }
+
+            const lembrar = corpo.lembrar === undefined ? false : booleano(corpo.lembrar, "lembrar");
+            const resultado = repositorio.mudarCategoria(id, categoria, lembrar);
+
+            if (resultado === null) {
+                throw new ErroHttp(404, "Transação não encontrada.");
+            }
+
+            responderJson(resposta, 200, resultado);
+        },
+    },
+    {
+        metodo: "DELETE",
+        padrao: /^\/api\/financas\/transacoes\/([^/]+)$/,
+        async acao(requisicao, resposta, [id]) {
+            if (!repositorio.removerTransacao(id)) {
+                throw new ErroHttp(404, "Transação não encontrada.");
+            }
+
+            responderSemConteudo(resposta);
+        },
+    },
+    {
+        metodo: "GET",
+        padrao: /^\/api\/financas\/renda$/,
+        async acao(requisicao, resposta) {
+            responderJson(resposta, 200, repositorio.obterRenda());
+        },
+    },
+    {
+        metodo: "PUT",
+        padrao: /^\/api\/financas\/renda$/,
+        async acao(requisicao, resposta) {
+            const corpo = await lerCorpo(requisicao);
+
+            responderJson(resposta, 200, repositorio.salvarRenda(lerRenda(corpo)));
+        },
+    },
+];

@@ -36,6 +36,7 @@ describe("<Home />", () => {
             ultimoRegistro: { id: "r", data: "2026-01-01", peso: 40, series: 3, repeticoes: 10, exercicio: "Supino" },
             lembretesPendentes: 2,
             proximoLembrete: null,
+            financas: { gastosDoMes: 1750, rendaMensal: 3500 },
         });
 
         await renderizar();
@@ -46,6 +47,8 @@ describe("<Home />", () => {
         expect(await screen.findByText("3 exercícios")).toBeOnTheScreen();
         expect(screen.getByText("Último: Supino — 40 kg · 3x10")).toBeOnTheScreen();
         expect(screen.getByText(/rede local \(HTTP\)/)).toBeOnTheScreen();
+        expect(screen.getByText("R$ 1.750,00 gastos")).toBeOnTheScreen();
+        expect(screen.getByText("50% da renda já foi gasto.")).toBeOnTheScreen();
     });
 
     test("estado inicial sem dados", async () => {
@@ -55,6 +58,7 @@ describe("<Home />", () => {
             ultimoRegistro: null,
             lembretesPendentes: 0,
             proximoLembrete: null,
+            financas: { gastosDoMes: 0, rendaMensal: 0 },
         });
 
         await renderizar();
@@ -64,6 +68,7 @@ describe("<Home />", () => {
         expect(screen.getByText("Nenhum lembrete agendado.")).toBeOnTheScreen();
         expect(await screen.findByText("Nenhum exercício")).toBeOnTheScreen();
         expect(screen.getByText("Nenhum treino registrado ainda.")).toBeOnTheScreen();
+        expect(screen.getByText(/Informe sua renda/)).toBeOnTheScreen();
     });
 
     test("erro do servidor e navegação pelos cartões", async () => {
@@ -84,11 +89,13 @@ describe("<Home />", () => {
 
     test("cartão de treino leva à tela de Treino", async () => {
         configurar();
-        jest.mocked(buscarResumo).mockResolvedValue({ totalExercicios: 1, ultimoRegistro: null, lembretesPendentes: 0, proximoLembrete: null });
+        jest.mocked(buscarResumo).mockResolvedValue({ totalExercicios: 1, ultimoRegistro: null, lembretesPendentes: 0, proximoLembrete: null, financas: { gastosDoMes: 10, rendaMensal: 0 } });
 
         await renderizar();
         await fireEvent.press(await screen.findByText("1 exercício"));
+        await fireEvent.press(screen.getByText("Finanças do mês"));
 
         expect(navegacao.navigate).toHaveBeenCalledWith("Gym");
+        expect(navegacao.navigate).toHaveBeenCalledWith("Finances");
     });
 });

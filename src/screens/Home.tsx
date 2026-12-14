@@ -17,6 +17,7 @@ import { textoDosExercicios } from "../dominio/exercicios";
 import { descreverRegistro } from "../dominio/registros";
 import { saudacao } from "../dominio/perfil";
 import { formatarDataHora } from "../utils/formatacao";
+import { descreverUsoDaRenda, formatarMoeda } from "../dominio/financas";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Home">;
 
@@ -133,6 +134,25 @@ export default function Home({ navigation }: Props) {
                             {resumo.ultimoRegistro === null
                                 ? "Nenhum treino registrado ainda."
                                 : `Último: ${resumo.ultimoRegistro.exercicio} — ${descreverRegistro(resumo.ultimoRegistro)}`}
+                        </Text>
+                    </Pressable>
+                )}
+
+                {resumo !== null && (
+                    <Pressable style={styles.cartao} onPress={() => navigation.navigate("Finances")}>
+                        <View style={styles.cartaoTopo}>
+                            <Ionicons name="wallet-outline" size={20} color="#0F172A" />
+                            <Text style={styles.cartaoTitulo}>Finanças do mês</Text>
+                        </View>
+
+                        <Text style={styles.destaque}>{formatarMoeda(resumo.financas.gastosDoMes)} gastos</Text>
+
+                        <Text style={styles.detalhe}>
+                            {descreverUsoDaRenda(
+                                resumo.financas.rendaMensal > 0
+                                    ? resumo.financas.gastosDoMes / resumo.financas.rendaMensal
+                                    : null
+                            )}
                         </Text>
                     </Pressable>
                 )}

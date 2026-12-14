@@ -1,0 +1,288 @@
+// Acesso ao banco para o módulo de Finanças: transações importadas dos CSVs,
+// regras de categoria escolhidas pelo usuário e a renda mensal.
+
+import { randomUUID } from "node:crypto";
+import { banco, CATEGORIAS_PADRAO } from "../db.js";
+
+/**
+ * Categorias que o app usa por conta própria e por isso não podem ser
+ * excluídas: "Outros" recebe as transações de uma categoria excluída, e as
+ * demais são escolhidas automaticamente na importação (entrada, Pix, fatura).
+ */
+export const CATEGORIAS_FIXAS = ["Outros", "Receitas", "Transferências", "Movimentação interna"];
+
+export const MAXIMO_DE_CATEGORIAS = 40;
+
+/**
+ * Chave de uma descrição para as regras de categoria: minúsculas, sem acento e
+ * sem a parcela ("Loja - Parcela 2/5" -> "loja"). É a mesma regra de
+ * chaveDaDescricao em src/dominio/financas.ts.
+ */
+export function chaveDaDescricao(descricao) {
+    return descricao
+        .replace(/\s*-\s*parcela\s+\d+\/\d+\s*$/i, "")
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function converterTransacao(linha) {
+    return {
+        id: linha.id,
+        origem: linha.origem,
+        identificador: linha.identificador,
+        data: linha.data,
+        descricao: linha.descricao,
+        forma: linha.forma,
+        valor: linha.valor,
+        tipo: linha.tipo,
+        categoria: linha.categoria,
+    };
+}
+
+const COLUNAS = "id, origem, identificador, data, descricao, forma, valor, tipo, categoria";
+
+/** Transações do mês ("AAAA-MM"), da mais recente para a mais antiga. */
+export function listarTransacoes(mes) {
+    return banco
+        .prepare(
+            `SELECT ${COLUNAS} FROM transacoes
+             WHERE data LIKE ?
+             ORDER BY data DESC, importado_em DESC, rowid DESC`
+        )
+        .all(`${mes}-%`)
+        .map(converterTransacao);
+}
+
+export function obterTransacao(id) {
+    const linha = banco.prepare(`SELECT ${COLUNAS} FROM transacoes WHERE id = ?`).get(id);
+
+    return linha === undefined ? null : converterTransacao(linha);
+}
+
+function regrasDeCategoria() {
+    const linhas = banco.prepare("SELECT chave, categoria FROM regras_de_categoria").all();
+
+    return new Map(linhas.map((linha) => [linha.chave, linha.categoria]));
+}
+
+/**
+ * Grava as transações de uma importação, tudo ou nada.
+ *
+ * As que já existem (mesma origem e identificador) são ignoradas, então
+ * importar o mesmo arquivo duas vezes não duplica nada. A categoria escolhida
+ * antes pelo usuário para o mesmo estabelecimento vale mais que a sugerida pelo app.
+ */
+export function importarTransacoes(transacoes) {
+    const regras = regrasDeCategoria();
+    const existentes = new Set(nomesDasCategorias());
+    const agora = new Date().toISOString();
+    const inserir = banco.prepare(
+        `INSERT OR IGNORE INTO transacoes
+            (id, origem, identificador, data, descricao, forma, valor, tipo, categoria, importado_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    let importadas = 0;
+
+    banco.exec("BEGIN");
+
+    try {
+        for (const t of transacoes) {
+            const sugerida =
+                t.tipo === "interno" ? t.categoria : regras.get(chaveDaDescricao(t.descricao)) ?? t.categoria;
+            // A sugestão do app pode apontar para uma categoria que o usuário
+            // excluiu (ex.: "Lazer"); nesse caso a transação vai para "Outros".
+            const categoria = existentes.has(sugerida) ? sugerida : "Outros";
+
+            const resultado = inserir.run(
+                randomUUID(),
+                t.origem,
+                t.identificador,
+                t.data,
+                t.descricao,
+                t.forma,
+                t.valor,
+                t.tipo,
+                categoria,
+                agora
+            );
+
+            importadas += Number(resultado.changes);
+        }
+
+        banco.exec("COMMIT");
+    } catch (erro) {
+        banco.exec("ROLLBACK");
+        throw erro;
+    }
+
+    return { importadas, repetidas: transacoes.length - importadas };
+}
+
+/**
+ * Troca a categoria de uma transação.
+ *
+ * Com `lembrar`, a escolha vira regra: as outras transações do mesmo
+ * estabelecimento mudam também, e as próximas importações já chegam certas.
+ * Devolve null quando a transação não existe.
+ */
+export function mudarCategoria(id, categoria, lembrar) {
+    const transacao = obterTransacao(id);
+
+    if (transacao === null) {
+        return null;
+    }
+
+    if (!lembrar) {
+        banco.prepare("UPDATE transacoes SET categoria = ? WHERE id = ?").run(categoria, id);
+
+        return { transacao: obterTransacao(id), alteradas: 1 };
+    }
+
+    const chave = chaveDaDescricao(transacao.descricao);
+    const atualizar = banco.prepare("UPDATE transacoes SET categoria = ? WHERE id = ?");
+
+    // A chave tira acentos, o que o SQL do SQLite não faz; por isso a
+    // comparação é feita aqui. São poucas linhas (transações de uma pessoa).
+    const mesmas = banco
+        .prepare("SELECT id, descricao FROM transacoes WHERE tipo != 'interno'")
+        .all()
+        .filter((linha) => chaveDaDescricao(linha.descricao) === chave);
+
+    banco.exec("BEGIN");
+
+    try {
+        banco
+            .prepare(
+                `INSERT INTO regras_de_categoria (chave, categoria) VALUES (?, ?)
+                 ON CONFLICT (chave) DO UPDATE SET categoria = excluded.categoria`
+            )
+            .run(chave, categoria);
+
+        for (const linha of mesmas) {
+            atualizar.run(categoria, linha.id);
+        }
+
+        banco.exec("COMMIT");
+    } catch (erro) {
+        banco.exec("ROLLBACK");
+        throw erro;
+    }
+
+    return { transacao: obterTransacao(id), alteradas: mesmas.length };
+}
+
+export function removerTransacao(id) {
+    return banco.prepare("DELETE FROM transacoes WHERE id = ?").run(id).changes > 0;
+}
+
+/** Apaga as transações de um mês inteiro (para refazer uma importação). */
+export function removerTransacoesDoMes(mes) {
+    return Number(banco.prepare("DELETE FROM transacoes WHERE data LIKE ?").run(`${mes}-%`).changes);
+}
+
+const RENDA_PADRAO = { valorMensal: 0, diaDoPagamento: null };
+
+export function obterRenda() {
+    const linha = banco.prepare("SELECT valor FROM configuracoes WHERE chave = 'renda'").get();
+
+    if (linha === undefined) {
+        return { ...RENDA_PADRAO };
+    }
+
+    try {
+        return { ...RENDA_PADRAO, ...JSON.parse(linha.valor) };
+    } catch {
+        return { ...RENDA_PADRAO };
+    }
+}
+
+export function salvarRenda(renda) {
+    banco
+        .prepare(
+            `INSERT INTO configuracoes (chave, valor) VALUES ('renda', ?)
+             ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor`
+        )
+        .run(JSON.stringify(renda));
+
+    return obterRenda();
+}
+
+/** Total gasto no mês, em número positivo (estornos descontados). */
+export function gastosDoMes(mes) {
+    const linha = banco
+        .prepare("SELECT COALESCE(SUM(valor), 0) AS total FROM transacoes WHERE tipo = 'gasto' AND data LIKE ?")
+        .get(`${mes}-%`);
+
+    return Math.round(-linha.total * 100) / 100 || 0;
+}
+
+// ---------------------------------------------------------------- categorias
+
+function ordemPadrao(nome) {
+    const posicao = CATEGORIAS_PADRAO.indexOf(nome);
+
+    return posicao === -1 ? CATEGORIAS_PADRAO.length : posicao;
+}
+
+/** Nomes das categorias: primeiro as padrão (na ordem original), depois as criadas, em ordem alfabética. */
+export function nomesDasCategorias() {
+    return banco
+        .prepare("SELECT nome FROM categorias")
+        .all()
+        .map((linha) => linha.nome)
+        .sort((a, b) => ordemPadrao(a) - ordemPadrao(b) || a.localeCompare(b, "pt-BR"));
+}
+
+export function listarCategorias() {
+    return nomesDasCategorias().map((nome) => ({ nome, fixa: CATEGORIAS_FIXAS.includes(nome) }));
+}
+
+export function existeCategoria(nome) {
+    return banco.prepare("SELECT 1 FROM categorias WHERE nome = ?").get(nome) !== undefined;
+}
+
+/** Nome já usado, ignorando acento e maiúscula ("saude" conflita com "Saúde"). Devolve o nome existente ou null. */
+export function categoriaParecida(nome) {
+    const chave = chaveDaDescricao(nome);
+
+    return nomesDasCategorias().find((existente) => chaveDaDescricao(existente) === chave) ?? null;
+}
+
+export function contarCategorias() {
+    return banco.prepare("SELECT COUNT(*) AS total FROM categorias").get().total;
+}
+
+export function criarCategoria(nome) {
+    banco.prepare("INSERT INTO categorias (nome, criada_em) VALUES (?, ?)").run(nome, new Date().toISOString());
+
+    return { nome, fixa: false };
+}
+
+/**
+ * Exclui uma categoria. As transações dela vão para "Outros" e as regras que
+ * apontavam para ela deixam de existir (a próxima importação usa a sugestão do app).
+ * Devolve quantas transações foram movidas.
+ */
+export function removerCategoria(nome) {
+    let movidas = 0;
+
+    banco.exec("BEGIN");
+
+    try {
+        movidas = Number(
+            banco.prepare("UPDATE transacoes SET categoria = 'Outros' WHERE categoria = ?").run(nome).changes
+        );
+        banco.prepare("DELETE FROM regras_de_categoria WHERE categoria = ?").run(nome);
+        banco.prepare("DELETE FROM categorias WHERE nome = ?").run(nome);
+        banco.exec("COMMIT");
+    } catch (erro) {
+        banco.exec("ROLLBACK");
+        throw erro;
+    }
+
+    return movidas;
+}

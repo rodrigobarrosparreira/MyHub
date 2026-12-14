@@ -1,0 +1,1024 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    View,
+    Text,
+    TextInput,
+    Pressable,
+    FlatList,
+    Modal,
+    ScrollView,
+    Switch,
+    StyleSheet,
+    Alert,
+} from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { Ionicons } from "@expo/vector-icons";
+import { RootStackParamList } from "../types/navigation";
+import { Categoria, Renda, Transacao, TransacaoImportada } from "../types/financas";
+import { descreverErro, ficouSemConexao } from "../api/http";
+import {
+    listarTransacoes,
+    importarTransacoes,
+    mudarCategoria,
+    removerTransacao,
+    obterRenda,
+    salvarRenda,
+    listarCategorias,
+    criarCategoria,
+    removerCategoria,
+} from "../api/financas";
+import { escolherCsv } from "../device/arquivos";
+import { useMensagem } from "../hooks/useMensagem";
+import Aviso from "../components/Aviso";
+import Carregando from "../components/Carregando";
+import GerenciarCategorias from "../components/GerenciarCategorias";
+import {
+    descreverImportacao,
+    descreverUsoDaRenda,
+    filtrarPorCategoria,
+    formatarData,
+    formatarMoeda,
+    importarCsv,
+    mesDe,
+    nomeDoMes,
+    resumirMes,
+    somarMeses,
+    validarNomeDaCategoria,
+    validarRenda,
+} from "../dominio/financas";
+
+type Props = NativeStackScreenProps<RootStackParamList, "Finances">;
+
+const RENDA_VAZIA: Renda = { valorMensal: 0, diaDoPagamento: null };
+
+// Botões desta tela têm no mínimo 48 de altura: é o tamanho de toque
+// recomendado para Android (e acima dos 44 pt do iOS). Alvo maior = toque mais
+// rápido e com menos erro (Lei de Fitts).
+const ALVO_MINIMO = 48;
+
+export default function Finances(_props: Props) {
+    const [mes, setMes] = useState(() => mesDe());
+    const [transacoes, setTransacoes] = useState<Transacao[]>([]);
+    const [renda, setRenda] = useState<Renda>(RENDA_VAZIA);
+
+    const [carregando, setCarregando] = useState(true);
+    const [importando, setImportando] = useState(false);
+    const [erro, setErro] = useState<string | null>(null);
+    const [semConexao, setSemConexao] = useState(false);
+
+    const [editandoRenda, setEditandoRenda] = useState(false);
+    const [valorDaRenda, setValorDaRenda] = useState("");
+    const [diaDaRenda, setDiaDaRenda] = useState("");
+
+    const [categorias, setCategorias] = useState<Categoria[]>([]);
+    const [gerenciando, setGerenciando] = useState(false);
+    const [novaNoModal, setNovaNoModal] = useState<string | null>(null);
+
+    const [selecionada, setSelecionada] = useState<Transacao | null>(null);
+    const [filtro, setFiltro] = useState<string | null>(null);
+    const lista = useRef<FlatList<Transacao>>(null);
+    const [lembrar, setLembrar] = useState(true);
+
+    const { mensagem, mostrar } = useMensagem(3500);
+
+    const resumo = useMemo(() => resumirMes(transacoes, renda), [transacoes, renda]);
+    const visiveis = useMemo(() => filtrarPorCategoria(transacoes, filtro), [transacoes, filtro]);
+    const totalDoFiltro = visiveis.reduce((soma, t) => soma + (t.tipo === "gasto" ? -t.valor : 0), 0);
+
+    // Ao escolher uma categoria, rola até o começo da lista filtrada, deixando
+    // a faixa do filtro à vista: a pessoa vê na hora o que tocou.
+    useEffect(() => {
+        if (filtro !== null && visiveis.length > 0) {
+            lista.current?.scrollToIndex({ index: 0, viewOffset: 72, animated: true });
+        }
+    }, [filtro, visiveis.length]);
+
+    function alternarFiltro(categoria: string) {
+        setFiltro((atual) => (atual === categoria ? null : categoria));
+    }
+
+    const carregar = useCallback(
+        async (mostrarCarregando = true) => {
+            if (mostrarCarregando) {
+                setCarregando(true);
+            }
+
+            try {
+                const [lista, rendaSalva, categoriasSalvas] = await Promise.all([
+                    listarTransacoes(mes),
+                    obterRenda(),
+                    listarCategorias(),
+                ]);
+
+                setTransacoes(lista);
+                setRenda(rendaSalva);
+                setCategorias(categoriasSalvas);
+                setErro(null);
+                setSemConexao(false);
+            } catch (problema) {
+                setTransacoes([]);
+                setErro(descreverErro(problema));
+                setSemConexao(ficouSemConexao(problema));
+            } finally {
+                setCarregando(false);
+            }
+        },
+        [mes]
+    );
+
+    useFocusEffect(
+        useCallback(() => {
+            carregar();
+        }, [carregar])
+    );
+
+    // ------------------------------------------------------------ importação
+
+    async function enviar(lidas: TransacaoImportada[]) {
+        setImportando(true);
+
+        try {
+            const { importadas, repetidas } = await importarTransacoes(lidas);
+
+            mostrar(
+                repetidas === 0
+                    ? `${importadas} transações importadas.`
+                    : `${importadas} novas · ${repetidas} já estavam salvas.`
+            );
+
+            // Vai para o mês mais recente do arquivo, que é o que a pessoa quer ver.
+            const ultimoMes = lidas.map((t) => t.data).sort()[lidas.length - 1].slice(0, 7);
+
+            if (ultimoMes === mes) {
+                await carregar(false);
+            } else {
+                setMes(ultimoMes);
+            }
+        } catch (problema) {
+            Alert.alert("Não foi possível importar", descreverErro(problema));
+        } finally {
+            setImportando(false);
+        }
+    }
+
+    async function importar() {
+        const arquivo = await escolherCsv();
+
+        if (arquivo.situacao === "cancelado") {
+            return;
+        }
+
+        if (arquivo.situacao === "indisponivel") {
+            Alert.alert("Indisponível", "Este aparelho não permite escolher arquivos.");
+            return;
+        }
+
+        if (arquivo.situacao === "erro") {
+            Alert.alert("Não foi possível abrir o arquivo", arquivo.mensagem);
+            return;
+        }
+
+        const lido = importarCsv(arquivo.texto);
+
+        if (!lido.ok) {
+            Alert.alert("Arquivo não reconhecido", lido.mensagem);
+            return;
+        }
+
+        Alert.alert("Importar arquivo", descreverImportacao(lido.valor), [
+            { text: "Cancelar", style: "cancel" },
+            { text: "Importar", onPress: () => enviar(lido.valor.transacoes) },
+        ]);
+    }
+
+    // ------------------------------------------------------------ renda
+
+    function abrirRenda() {
+        setValorDaRenda(renda.valorMensal === 0 ? "" : String(renda.valorMensal).replace(".", ","));
+        setDiaDaRenda(renda.diaDoPagamento === null ? "" : String(renda.diaDoPagamento));
+        setEditandoRenda(true);
+    }
+
+    async function gravarRenda() {
+        const validacao = validarRenda(valorDaRenda, diaDaRenda);
+
+        if (!validacao.ok) {
+            Alert.alert("Atenção", validacao.mensagem);
+            return;
+        }
+
+        try {
+            setRenda(await salvarRenda(validacao.valor));
+            setEditandoRenda(false);
+            mostrar("Renda salva.");
+        } catch (problema) {
+            Alert.alert("Não foi possível salvar", descreverErro(problema));
+        }
+    }
+
+    // ------------------------------------------------------------ transação
+
+    function abrir(transacao: Transacao) {
+        setLembrar(true);
+        setNovaNoModal(null);
+        setSelecionada(transacao);
+    }
+
+    async function escolherCategoria(categoria: string) {
+        if (selecionada === null) {
+            return;
+        }
+
+        try {
+            const { alteradas } = await mudarCategoria(selecionada.id, categoria, lembrar);
+
+            setSelecionada(null);
+            mostrar(alteradas > 1 ? `${alteradas} transações foram para ${categoria}.` : `Categoria: ${categoria}.`);
+            await carregar(false);
+        } catch (problema) {
+            Alert.alert("Não foi possível mudar a categoria", descreverErro(problema));
+        }
+    }
+
+    // ------------------------------------------------------------ categorias
+
+    /** Cria a categoria no servidor e devolve o nome salvo, ou null se falhar. */
+    async function criarNoServidor(nome: string): Promise<string | null> {
+        try {
+            const criada = await criarCategoria(nome);
+
+            setCategorias((lista) => [...lista, criada]);
+            mostrar(`Categoria "${criada.nome}" criada.`);
+            return criada.nome;
+        } catch (problema) {
+            Alert.alert("Não foi possível criar a categoria", descreverErro(problema));
+            return null;
+        }
+    }
+
+    /** "+ Nova" dentro da transação: cria e já usa na transação aberta. */
+    async function criarEUsar() {
+        const validacao = validarNomeDaCategoria(
+            novaNoModal ?? "",
+            categorias.map((c) => c.nome)
+        );
+
+        if (!validacao.ok) {
+            Alert.alert("Atenção", validacao.mensagem);
+            return;
+        }
+
+        const nome = await criarNoServidor(validacao.valor);
+
+        if (nome !== null) {
+            setNovaNoModal(null);
+            await escolherCategoria(nome);
+        }
+    }
+
+    function confirmarExclusaoDaCategoria(categoria: Categoria) {
+        Alert.alert(
+            "Excluir categoria",
+            `Excluir "${categoria.nome}"? As transações dela vão para "Outros".`,
+            [
+                { text: "Cancelar", style: "cancel" },
+                {
+                    text: "Excluir",
+                    style: "destructive",
+                    onPress: async () => {
+                        try {
+                            const { movidas } = await removerCategoria(categoria.nome);
+
+                            setCategorias((lista) => lista.filter((c) => c.nome !== categoria.nome));
+                            setFiltro((atual) => (atual === categoria.nome ? null : atual));
+                            mostrar(
+                                movidas === 0
+                                    ? `"${categoria.nome}" excluída.`
+                                    : `"${categoria.nome}" excluída. ${movidas} ${movidas === 1 ? "transação foi" : "transações foram"} para Outros.`
+                            );
+                            await carregar(false);
+                        } catch (problema) {
+                            Alert.alert("Não foi possível excluir", descreverErro(problema));
+                        }
+                    },
+                },
+            ]
+        );
+    }
+
+    function confirmarExclusao() {
+        const transacao = selecionada;
+
+        if (transacao === null) {
+            return;
+        }
+
+        Alert.alert("Apagar transação", `Apagar "${transacao.descricao}"?`, [
+            { text: "Cancelar", style: "cancel" },
+            {
+                text: "Apagar",
+                style: "destructive",
+                onPress: async () => {
+                    try {
+                        await removerTransacao(transacao.id);
+                        setSelecionada(null);
+                        setTransacoes((lista) => lista.filter((t) => t.id !== transacao.id));
+                        mostrar("Transação apagada.");
+                    } catch (problema) {
+                        Alert.alert("Não foi possível apagar", descreverErro(problema));
+                    }
+                },
+            },
+        ]);
+    }
+
+    // ------------------------------------------------------------ tela
+
+    const fracao = resumo.fracaoDaRenda;
+    const larguraDaBarra = `${Math.min(100, Math.round((fracao ?? 0) * 100))}%` as const;
+    const maiorCategoria = resumo.porCategoria[0]?.total ?? 0;
+
+    const cabecalho = (
+        <View>
+            {mensagem !== null && <Aviso tipo="sucesso" texto={mensagem} />}
+
+            {erro !== null && (
+                <Aviso tipo={semConexao ? "atencao" : "erro"} texto={erro} aoTentarNovamente={() => carregar()} />
+            )}
+
+            <View style={styles.seletorDeMes}>
+                <Pressable
+                    style={styles.seta}
+                    onPress={() => setMes(somarMeses(mes, -1))}
+                    accessibilityRole="button"
+                    accessibilityLabel="Mês anterior"
+                >
+                    <Ionicons name="chevron-back" size={24} color="#0F172A" />
+                </Pressable>
+
+                <Text style={styles.mes}>{nomeDoMes(mes)}</Text>
+
+                <Pressable
+                    style={styles.seta}
+                    onPress={() => setMes(somarMeses(mes, 1))}
+                    accessibilityRole="button"
+                    accessibilityLabel="Próximo mês"
+                >
+                    <Ionicons name="chevron-forward" size={24} color="#0F172A" />
+                </Pressable>
+            </View>
+
+            <View style={styles.cartao}>
+                <View style={styles.numeros}>
+                    <View style={styles.numero}>
+                        <Text style={styles.rotulo}>Gastos</Text>
+                        <Text style={[styles.valorGrande, styles.saida]}>{formatarMoeda(resumo.gastos)}</Text>
+                    </View>
+                    <View style={styles.numero}>
+                        <Text style={styles.rotulo}>Entradas</Text>
+                        <Text style={[styles.valorGrande, styles.entrada]}>{formatarMoeda(resumo.entradas)}</Text>
+                    </View>
+                </View>
+
+                <View style={styles.barra}>
+                    <View
+                        style={[
+                            styles.barraCheia,
+                            { width: larguraDaBarra },
+                            fracao !== null && fracao > 1 && styles.barraEstourada,
+                        ]}
+                    />
+                </View>
+                <Text style={styles.detalhe}>{descreverUsoDaRenda(fracao)}</Text>
+
+                {editandoRenda ? (
+                    <View style={styles.formRenda}>
+                        <TextInput
+                            style={[styles.input, styles.inputValor]}
+                            placeholder="Renda mensal (R$)"
+                            keyboardType="decimal-pad"
+                            value={valorDaRenda}
+                            onChangeText={setValorDaRenda}
+                        />
+                        <TextInput
+                            style={[styles.input, styles.inputDia]}
+                            placeholder="Dia"
+                            keyboardType="number-pad"
+                            maxLength={2}
+                            value={diaDaRenda}
+                            onChangeText={setDiaDaRenda}
+                        />
+                        <Pressable style={styles.botaoEscuro} onPress={gravarRenda}>
+                            <Text style={styles.botaoEscuroTexto}>Salvar</Text>
+                        </Pressable>
+                    </View>
+                ) : (
+                    <Pressable style={styles.linhaRenda} onPress={abrirRenda} accessibilityRole="button">
+                        <Ionicons name="cash-outline" size={20} color="#475569" />
+                        <Text style={styles.linhaRendaTexto}>
+                            {renda.valorMensal === 0
+                                ? "Informar quanto você ganha"
+                                : `Renda: ${formatarMoeda(renda.valorMensal)}${
+                                      renda.diaDoPagamento === null ? "" : ` · cai dia ${renda.diaDoPagamento}`
+                                  }`}
+                        </Text>
+                        <Ionicons name="create-outline" size={20} color="#475569" />
+                    </Pressable>
+                )}
+            </View>
+
+            {resumo.porCategoria.length > 0 && (
+                <View style={styles.cartao}>
+                    <Text style={styles.tituloDoCartao}>Gastos por categoria</Text>
+                    <Text style={styles.dicaDoCartao}>Toque numa categoria para ver as transações dela.</Text>
+
+                    {resumo.porCategoria.map((item) => (
+                        <Pressable
+                            key={item.categoria}
+                            style={[styles.categoria, filtro === item.categoria && styles.categoriaEscolhida]}
+                            onPress={() => alternarFiltro(item.categoria)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: filtro === item.categoria }}
+                            accessibilityLabel={`${item.categoria}: ${formatarMoeda(item.total)} em ${
+                                item.quantidade === 1 ? "1 transação" : `${item.quantidade} transações`
+                            }`}
+                        >
+                            <View style={styles.categoriaTopo}>
+                                <Text style={styles.categoriaNome}>
+                                    {item.categoria} <Text style={styles.categoriaQuantidade}>({item.quantidade})</Text>
+                                </Text>
+                                <Text style={styles.categoriaValor}>{formatarMoeda(item.total)}</Text>
+                                <Ionicons
+                                    name={filtro === item.categoria ? "close-circle" : "chevron-forward"}
+                                    size={18}
+                                    color="#64748B"
+                                />
+                            </View>
+                            <View style={styles.barraFina}>
+                                <View
+                                    style={[
+                                        styles.barraFinaCheia,
+                                        { width: `${Math.max(2, Math.round((item.total / maiorCategoria) * 100))}%` as const },
+                                    ]}
+                                />
+                            </View>
+                        </Pressable>
+                    ))}
+                </View>
+            )}
+
+            <Pressable
+                style={[styles.botaoImportar, importando && styles.desligado]}
+                onPress={importar}
+                disabled={importando}
+                accessibilityRole="button"
+            >
+                <Ionicons name="document-text-outline" size={22} color="#FFFFFF" />
+                <Text style={styles.botaoImportarTexto}>
+                    {importando ? "Importando..." : "Importar CSV do Nubank"}
+                </Text>
+            </Pressable>
+            <Text style={styles.dica}>Fatura do cartão ou extrato da conta, exportados pelo app do Nubank.</Text>
+
+            <Pressable style={styles.botaoContorno} onPress={() => setGerenciando(true)} accessibilityRole="button">
+                <Ionicons name="pricetags-outline" size={20} color="#0F172A" />
+                <Text style={styles.botaoContornoTexto}>Criar ou excluir categorias</Text>
+            </Pressable>
+
+            {carregando && <Carregando texto="Buscando as transações..." />}
+
+            {filtro !== null && !carregando && (
+                <View style={styles.faixaDoFiltro}>
+                    <View style={styles.faixaDoFiltroTexto}>
+                        <Text style={styles.faixaDoFiltroTitulo}>{filtro}</Text>
+                        <Text style={styles.faixaDoFiltroDetalhe}>
+                            {visiveis.length === 1 ? "1 transação" : `${visiveis.length} transações`}
+                            {totalDoFiltro > 0 ? ` · ${formatarMoeda(totalDoFiltro)}` : ""}
+                        </Text>
+                    </View>
+                    <Pressable style={styles.botaoVerTodas} onPress={() => setFiltro(null)} accessibilityRole="button">
+                        <Text style={styles.botaoEscuroTexto}>Ver todas</Text>
+                    </Pressable>
+                </View>
+            )}
+        </View>
+    );
+
+    return (
+        <View style={styles.container}>
+            <FlatList
+                ref={lista}
+                data={carregando ? [] : visiveis}
+                onScrollToIndexFailed={() => lista.current?.scrollToEnd({ animated: true })}
+                keyExtractor={(item) => item.id}
+                ListHeaderComponent={cabecalho}
+                contentContainerStyle={styles.lista}
+                refreshing={false}
+                onRefresh={() => carregar(false)}
+                ListEmptyComponent={
+                    carregando || erro !== null ? null : (
+                        <Text style={styles.vazio}>
+                            {filtro === null
+                                ? `Nenhuma transação em ${nomeDoMes(mes).toLowerCase()}.`
+                                : `Nenhuma transação de ${filtro} em ${nomeDoMes(mes).toLowerCase()}.`}
+                        </Text>
+                    )
+                }
+                renderItem={({ item }) => (
+                    <Pressable
+                        style={[styles.transacao, item.tipo === "interno" && styles.transacaoInterna]}
+                        onPress={() => abrir(item)}
+                        accessibilityRole="button"
+                        accessibilityHint="Abre as opções da transação"
+                    >
+                        <View style={styles.transacaoTexto}>
+                            <Text style={styles.transacaoNome} numberOfLines={1}>
+                                {item.descricao}
+                            </Text>
+                            <Text style={styles.transacaoInfo}>
+                                {formatarData(item.data)} · {item.forma} ·{" "}
+                                {item.tipo === "interno" ? "não entra na conta" : item.categoria}
+                            </Text>
+                        </View>
+                        <Text style={[styles.transacaoValor, item.valor < 0 ? styles.saida : styles.entrada]}>
+                            {formatarMoeda(item.valor)}
+                        </Text>
+                    </Pressable>
+                )}
+            />
+
+            <Modal
+                visible={selecionada !== null}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setSelecionada(null)}
+            >
+                <View style={styles.fundoDoModal}>
+                    <View style={styles.modal}>
+                        <Text style={styles.modalTitulo} numberOfLines={2}>
+                            {selecionada?.descricao}
+                        </Text>
+                        <Text style={styles.detalhe}>
+                            {selecionada !== null &&
+                                `${formatarData(selecionada.data)} · ${formatarMoeda(selecionada.valor)}`}
+                        </Text>
+
+                        <Text style={styles.modalSecao}>Categoria</Text>
+                        <ScrollView style={styles.rolagemDasOpcoes} contentContainerStyle={styles.opcoes}>
+                            {categorias.map(({ nome: categoria }) => (
+                                <Pressable
+                                    key={categoria}
+                                    style={[styles.opcao, selecionada?.categoria === categoria && styles.opcaoAtual]}
+                                    onPress={() => escolherCategoria(categoria)}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected: selecionada?.categoria === categoria }}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.opcaoTexto,
+                                            selecionada?.categoria === categoria && styles.opcaoTextoAtual,
+                                        ]}
+                                    >
+                                        {categoria}
+                                    </Text>
+                                </Pressable>
+                            ))}
+
+                            {novaNoModal === null && (
+                                <Pressable
+                                    style={[styles.opcao, styles.opcaoNova]}
+                                    onPress={() => setNovaNoModal("")}
+                                    accessibilityRole="button"
+                                >
+                                    <Text style={styles.opcaoNovaTexto}>+ Nova categoria</Text>
+                                </Pressable>
+                            )}
+                        </ScrollView>
+
+                        {novaNoModal !== null && (
+                            <View style={styles.formNova}>
+                                <TextInput
+                                    style={[styles.input, styles.inputValor]}
+                                    placeholder="Nome da nova categoria"
+                                    value={novaNoModal}
+                                    onChangeText={setNovaNoModal}
+                                    autoFocus
+                                    onSubmitEditing={criarEUsar}
+                                    returnKeyType="done"
+                                />
+                                <Pressable style={styles.botaoEscuro} onPress={criarEUsar} accessibilityRole="button">
+                                    <Text style={styles.botaoEscuroTexto}>Criar e usar</Text>
+                                </Pressable>
+                            </View>
+                        )}
+
+                        <View style={styles.lembrar}>
+                            <Text style={styles.lembrarTexto}>Usar também nas outras compras deste lugar</Text>
+                            <Switch value={lembrar} onValueChange={setLembrar} accessibilityLabel="Lembrar a categoria" />
+                        </View>
+
+                        {/* Apagar fica longe das categorias e de "Fechar", para não ser tocado sem querer. */}
+                        <View style={styles.rodapeDoModal}>
+                            <Pressable style={styles.botaoApagar} onPress={confirmarExclusao} accessibilityRole="button">
+                                <Ionicons name="trash-outline" size={18} color="#DC2626" />
+                                <Text style={styles.botaoApagarTexto}>Apagar</Text>
+                            </Pressable>
+                            <Pressable
+                                style={styles.botaoFechar}
+                                onPress={() => setSelecionada(null)}
+                                accessibilityRole="button"
+                            >
+                                <Text style={styles.botaoEscuroTexto}>Fechar</Text>
+                            </Pressable>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
+            <GerenciarCategorias
+                visivel={gerenciando}
+                categorias={categorias}
+                aoFechar={() => setGerenciando(false)}
+                aoCriar={async (nome) => (await criarNoServidor(nome)) !== null}
+                aoExcluir={confirmarExclusaoDaCategoria}
+            />
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+    },
+    lista: {
+        padding: 16,
+        gap: 8,
+        paddingBottom: 140,
+    },
+    seletorDeMes: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        marginBottom: 12,
+    },
+    seta: {
+        width: ALVO_MINIMO,
+        height: ALVO_MINIMO,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        backgroundColor: "#FFFFFF",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    mes: {
+        fontSize: 18,
+        fontWeight: "bold",
+        color: "#0F172A",
+    },
+    cartao: {
+        backgroundColor: "#FFFFFF",
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: "#E2E8F0",
+        padding: 16,
+        marginBottom: 12,
+    },
+    tituloDoCartao: {
+        fontSize: 16,
+        fontWeight: "bold",
+        color: "#0F172A",
+        marginBottom: 8,
+    },
+    numeros: {
+        flexDirection: "row",
+        gap: 12,
+    },
+    numero: {
+        flex: 1,
+    },
+    rotulo: {
+        color: "#64748B",
+        fontSize: 13,
+    },
+    valorGrande: {
+        fontSize: 20,
+        fontWeight: "bold",
+        marginTop: 2,
+    },
+    saida: {
+        color: "#B91C1C",
+    },
+    entrada: {
+        color: "#15803D",
+    },
+    barra: {
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: "#E2E8F0",
+        marginTop: 16,
+        overflow: "hidden",
+    },
+    barraCheia: {
+        height: "100%",
+        backgroundColor: "#2563EB",
+    },
+    barraEstourada: {
+        backgroundColor: "#DC2626",
+    },
+    detalhe: {
+        color: "#64748B",
+        marginTop: 6,
+    },
+    linhaRenda: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        minHeight: ALVO_MINIMO,
+        marginTop: 8,
+        borderTopWidth: 1,
+        borderTopColor: "#F1F5F9",
+    },
+    linhaRendaTexto: {
+        flex: 1,
+        color: "#0F172A",
+        fontWeight: "600",
+    },
+    formRenda: {
+        flexDirection: "row",
+        gap: 8,
+        marginTop: 12,
+    },
+    input: {
+        minHeight: ALVO_MINIMO,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        backgroundColor: "#FFFFFF",
+    },
+    inputValor: {
+        flex: 1,
+    },
+    inputDia: {
+        width: 64,
+        textAlign: "center",
+    },
+    botaoEscuro: {
+        minHeight: ALVO_MINIMO,
+        backgroundColor: "#0F172A",
+        borderRadius: 8,
+        paddingHorizontal: 16,
+        justifyContent: "center",
+    },
+    botaoEscuroTexto: {
+        color: "#FFFFFF",
+        fontWeight: "bold",
+    },
+    dicaDoCartao: {
+        color: "#64748B",
+        fontSize: 12,
+        marginTop: -4,
+        marginBottom: 4,
+    },
+    categoria: {
+        minHeight: ALVO_MINIMO,
+        justifyContent: "center",
+        paddingHorizontal: 8,
+        marginHorizontal: -8,
+        borderRadius: 8,
+    },
+    categoriaEscolhida: {
+        backgroundColor: "#EFF6FF",
+    },
+    categoriaTopo: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+    },
+    categoriaNome: {
+        flex: 1,
+        color: "#0F172A",
+    },
+    categoriaQuantidade: {
+        color: "#94A3B8",
+    },
+    faixaDoFiltro: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        backgroundColor: "#EFF6FF",
+        borderRadius: 8,
+        padding: 12,
+        marginBottom: 4,
+    },
+    faixaDoFiltroTexto: {
+        flex: 1,
+    },
+    faixaDoFiltroTitulo: {
+        fontWeight: "bold",
+        color: "#1E3A8A",
+    },
+    faixaDoFiltroDetalhe: {
+        color: "#1E40AF",
+        fontSize: 13,
+    },
+    botaoVerTodas: {
+        minHeight: ALVO_MINIMO,
+        paddingHorizontal: 14,
+        backgroundColor: "#1E3A8A",
+        borderRadius: 8,
+        justifyContent: "center",
+    },
+    categoriaValor: {
+        color: "#0F172A",
+        fontWeight: "600",
+    },
+    barraFina: {
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: "#F1F5F9",
+        marginTop: 4,
+        overflow: "hidden",
+    },
+    barraFinaCheia: {
+        height: "100%",
+        backgroundColor: "#64748B",
+    },
+    botaoImportar: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        minHeight: 56,
+        borderRadius: 12,
+        backgroundColor: "#2563EB",
+    },
+    botaoImportarTexto: {
+        color: "#FFFFFF",
+        fontWeight: "bold",
+        fontSize: 16,
+    },
+    desligado: {
+        opacity: 0.6,
+    },
+    dica: {
+        color: "#64748B",
+        fontSize: 12,
+        textAlign: "center",
+        marginTop: 6,
+        marginBottom: 16,
+    },
+    vazio: {
+        textAlign: "center",
+        color: "#64748B",
+        marginTop: 16,
+    },
+    transacao: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        minHeight: 64,
+        backgroundColor: "#FFFFFF",
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: "#E2E8F0",
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+    },
+    transacaoInterna: {
+        opacity: 0.6,
+    },
+    transacaoTexto: {
+        flex: 1,
+    },
+    transacaoNome: {
+        fontSize: 15,
+        fontWeight: "bold",
+        color: "#0F172A",
+    },
+    transacaoInfo: {
+        color: "#64748B",
+        fontSize: 12,
+        marginTop: 2,
+    },
+    transacaoValor: {
+        fontWeight: "bold",
+    },
+    fundoDoModal: {
+        flex: 1,
+        justifyContent: "flex-end",
+        backgroundColor: "rgba(15, 23, 42, 0.4)",
+    },
+    modal: {
+        backgroundColor: "#FFFFFF",
+        borderTopLeftRadius: 16,
+        borderTopRightRadius: 16,
+        padding: 20,
+        paddingBottom: 32,
+    },
+    modalTitulo: {
+        fontSize: 18,
+        fontWeight: "bold",
+        color: "#0F172A",
+    },
+    modalSecao: {
+        marginTop: 16,
+        marginBottom: 8,
+        fontWeight: "bold",
+        color: "#475569",
+    },
+    rolagemDasOpcoes: {
+        maxHeight: 260,
+        flexGrow: 0,
+    },
+    opcaoNova: {
+        borderStyle: "dashed",
+        borderColor: "#2563EB",
+    },
+    opcaoNovaTexto: {
+        color: "#2563EB",
+        fontWeight: "bold",
+    },
+    formNova: {
+        flexDirection: "row",
+        gap: 8,
+        marginTop: 12,
+    },
+    botaoContorno: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        minHeight: ALVO_MINIMO,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        backgroundColor: "#FFFFFF",
+        marginBottom: 16,
+    },
+    botaoContornoTexto: {
+        color: "#0F172A",
+        fontWeight: "600",
+    },
+    opcoes: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 8,
+    },
+    opcao: {
+        minHeight: ALVO_MINIMO,
+        justifyContent: "center",
+        paddingHorizontal: 14,
+        borderRadius: 24,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+    },
+    opcaoAtual: {
+        backgroundColor: "#0F172A",
+        borderColor: "#0F172A",
+    },
+    opcaoTexto: {
+        color: "#0F172A",
+    },
+    opcaoTextoAtual: {
+        color: "#FFFFFF",
+        fontWeight: "bold",
+    },
+    lembrar: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        minHeight: ALVO_MINIMO,
+        marginTop: 12,
+    },
+    lembrarTexto: {
+        flex: 1,
+        color: "#475569",
+    },
+    rodapeDoModal: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        marginTop: 20,
+    },
+    botaoApagar: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        minHeight: ALVO_MINIMO,
+        paddingHorizontal: 12,
+    },
+    botaoApagarTexto: {
+        color: "#DC2626",
+        fontWeight: "bold",
+    },
+    botaoFechar: {
+        minHeight: ALVO_MINIMO,
+        minWidth: 120,
+        backgroundColor: "#0F172A",
+        borderRadius: 8,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+});

@@ -1,16 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-    View,
-    Text,
-    TextInput,
-    Pressable,
-    FlatList,
-    Modal,
-    ScrollView,
-    Switch,
-    StyleSheet,
-    Alert,
-} from "react-native";
+import { View, Text, TextInput, Pressable, FlatList, Modal, ScrollView, Switch, StyleSheet } from "react-native";
+import { vibrar } from "../device/vibracao";
+import { alertar } from "../components/alerta";
 import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
@@ -46,6 +37,7 @@ import {
     somarMeses,
     validarNomeDaCategoria,
     validarRenda,
+    filtrarPorDia,
 } from "../dominio/financas";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Finances">;
@@ -77,6 +69,8 @@ export default function Finances({ navigation, route }: Props) {
 
     const [selecionada, setSelecionada] = useState<Transacao | null>(null);
     const [filtro, setFiltro] = useState<string | null>(route.params?.categoria ?? null);
+    /** Dia escolhido no calendário ("AAAA-MM-DD"), ou null. */
+    const [filtroDia, setFiltroDia] = useState<string | null>(route.params?.dia ?? null);
 
     // A tela de comparação volta para cá pedindo um mês e uma categoria. Os
     // parâmetros novos são aplicados durante a renderização (padrão do React
@@ -93,6 +87,8 @@ export default function Finances({ navigation, route }: Props) {
         if (route.params?.categoria !== undefined) {
             setFiltro(route.params.categoria);
         }
+
+        setFiltroDia(route.params?.dia ?? null);
     }
     const lista = useRef<FlatList<Transacao>>(null);
     const [lembrar, setLembrar] = useState(true);
@@ -100,18 +96,28 @@ export default function Finances({ navigation, route }: Props) {
     const { mensagem, mostrar } = useMensagem(3500);
 
     const resumo = useMemo(() => resumirMes(transacoes, renda), [transacoes, renda]);
-    const visiveis = useMemo(() => filtrarPorCategoria(transacoes, filtro), [transacoes, filtro]);
+    const visiveis = useMemo(
+        () => filtrarPorDia(filtrarPorCategoria(transacoes, filtro), filtroDia),
+        [transacoes, filtro, filtroDia]
+    );
     const totalDoFiltro = visiveis.reduce((soma, t) => soma + (t.tipo === "gasto" ? -t.valor : 0), 0);
 
     // Ao escolher uma categoria, rola até o começo da lista filtrada, deixando
     // a faixa do filtro à vista: a pessoa vê na hora o que tocou.
     useEffect(() => {
-        if (filtro !== null && visiveis.length > 0) {
+        if ((filtro !== null || filtroDia !== null) && visiveis.length > 0) {
             lista.current?.scrollToIndex({ index: 0, viewOffset: 72, animated: true });
         }
-    }, [filtro, visiveis.length]);
+    }, [filtro, filtroDia, visiveis.length]);
+
+    /** Trocar de mês desfaz o filtro de dia (que é de um mês só). */
+    function trocarMes(novo: string) {
+        setMes(novo);
+        setFiltroDia(null);
+    }
 
     function alternarFiltro(categoria: string) {
+        vibrar("selecao");
         setFiltro((atual) => (atual === categoria ? null : categoria));
     }
 
@@ -170,10 +176,10 @@ export default function Finances({ navigation, route }: Props) {
             if (ultimoMes === mes) {
                 await carregar(false);
             } else {
-                setMes(ultimoMes);
+                trocarMes(ultimoMes);
             }
         } catch (problema) {
-            Alert.alert("Não foi possível importar", descreverErro(problema));
+            alertar("Não foi possível importar", descreverErro(problema));
         } finally {
             setImportando(false);
         }
@@ -187,23 +193,23 @@ export default function Finances({ navigation, route }: Props) {
         }
 
         if (arquivo.situacao === "indisponivel") {
-            Alert.alert("Indisponível", "Este aparelho não permite escolher arquivos.");
+            alertar("Indisponível", "Este aparelho não permite escolher arquivos.");
             return;
         }
 
         if (arquivo.situacao === "erro") {
-            Alert.alert("Não foi possível abrir o arquivo", arquivo.mensagem);
+            alertar("Não foi possível abrir o arquivo", arquivo.mensagem);
             return;
         }
 
         const lido = importarCsv(arquivo.texto);
 
         if (!lido.ok) {
-            Alert.alert("Arquivo não reconhecido", lido.mensagem);
+            alertar("Arquivo não reconhecido", lido.mensagem);
             return;
         }
 
-        Alert.alert("Importar arquivo", descreverImportacao(lido.valor), [
+        alertar("Importar arquivo", descreverImportacao(lido.valor), [
             { text: "Cancelar", style: "cancel" },
             { text: "Importar", onPress: () => enviar(lido.valor.transacoes) },
         ]);
@@ -221,7 +227,7 @@ export default function Finances({ navigation, route }: Props) {
         const validacao = validarRenda(valorDaRenda, diaDaRenda);
 
         if (!validacao.ok) {
-            Alert.alert("Atenção", validacao.mensagem);
+            alertar("Atenção", validacao.mensagem);
             return;
         }
 
@@ -230,7 +236,7 @@ export default function Finances({ navigation, route }: Props) {
             setEditandoRenda(false);
             mostrar("Renda salva.");
         } catch (problema) {
-            Alert.alert("Não foi possível salvar", descreverErro(problema));
+            alertar("Não foi possível salvar", descreverErro(problema));
         }
     }
 
@@ -254,7 +260,7 @@ export default function Finances({ navigation, route }: Props) {
             mostrar(alteradas > 1 ? `${alteradas} transações foram para ${categoria}.` : `Categoria: ${categoria}.`);
             await carregar(false);
         } catch (problema) {
-            Alert.alert("Não foi possível mudar a categoria", descreverErro(problema));
+            alertar("Não foi possível mudar a categoria", descreverErro(problema));
         }
     }
 
@@ -269,7 +275,7 @@ export default function Finances({ navigation, route }: Props) {
             mostrar(`Categoria "${criada.nome}" criada.`);
             return criada.nome;
         } catch (problema) {
-            Alert.alert("Não foi possível criar a categoria", descreverErro(problema));
+            alertar("Não foi possível criar a categoria", descreverErro(problema));
             return null;
         }
     }
@@ -282,7 +288,7 @@ export default function Finances({ navigation, route }: Props) {
         );
 
         if (!validacao.ok) {
-            Alert.alert("Atenção", validacao.mensagem);
+            alertar("Atenção", validacao.mensagem);
             return;
         }
 
@@ -295,7 +301,7 @@ export default function Finances({ navigation, route }: Props) {
     }
 
     function confirmarExclusaoDaCategoria(categoria: Categoria) {
-        Alert.alert(
+        alertar(
             "Excluir categoria",
             `Excluir "${categoria.nome}"? As transações dela vão para "Outros".`,
             [
@@ -316,7 +322,7 @@ export default function Finances({ navigation, route }: Props) {
                             );
                             await carregar(false);
                         } catch (problema) {
-                            Alert.alert("Não foi possível excluir", descreverErro(problema));
+                            alertar("Não foi possível excluir", descreverErro(problema));
                         }
                     },
                 },
@@ -331,7 +337,7 @@ export default function Finances({ navigation, route }: Props) {
             return;
         }
 
-        Alert.alert("Apagar transação", `Apagar "${transacao.descricao}"?`, [
+        alertar("Apagar transação", `Apagar "${transacao.descricao}"?`, [
             { text: "Cancelar", style: "cancel" },
             {
                 text: "Apagar",
@@ -343,7 +349,7 @@ export default function Finances({ navigation, route }: Props) {
                         setTransacoes((lista) => lista.filter((t) => t.id !== transacao.id));
                         mostrar("Transação apagada.");
                     } catch (problema) {
-                        Alert.alert("Não foi possível apagar", descreverErro(problema));
+                        alertar("Não foi possível apagar", descreverErro(problema));
                     }
                 },
             },
@@ -367,7 +373,7 @@ export default function Finances({ navigation, route }: Props) {
             <View style={styles.seletorDeMes}>
                 <Pressable
                     style={styles.seta}
-                    onPress={() => setMes(somarMeses(mes, -1))}
+                    onPress={() => trocarMes(somarMeses(mes, -1))}
                     accessibilityRole="button"
                     accessibilityLabel="Mês anterior"
                 >
@@ -378,7 +384,7 @@ export default function Finances({ navigation, route }: Props) {
 
                 <Pressable
                     style={styles.seta}
-                    onPress={() => setMes(somarMeses(mes, 1))}
+                    onPress={() => trocarMes(somarMeses(mes, 1))}
                     accessibilityRole="button"
                     accessibilityLabel="Próximo mês"
                 >
@@ -514,16 +520,27 @@ export default function Finances({ navigation, route }: Props) {
 
             {carregando && <Carregando texto="Buscando as transações..." />}
 
-            {filtro !== null && !carregando && (
+            {(filtro !== null || filtroDia !== null) && !carregando && (
                 <View style={styles.faixaDoFiltro}>
                     <View style={styles.faixaDoFiltroTexto}>
-                        <Text style={styles.faixaDoFiltroTitulo}>{filtro}</Text>
+                        <Text style={styles.faixaDoFiltroTitulo}>
+                            {[filtro, filtroDia === null ? null : formatarData(filtroDia)]
+                                .filter((parte) => parte !== null)
+                                .join(" · ")}
+                        </Text>
                         <Text style={styles.faixaDoFiltroDetalhe}>
                             {visiveis.length === 1 ? "1 transação" : `${visiveis.length} transações`}
                             {totalDoFiltro > 0 ? ` · ${formatarMoeda(totalDoFiltro)}` : ""}
                         </Text>
                     </View>
-                    <Pressable style={styles.botaoVerTodas} onPress={() => setFiltro(null)} accessibilityRole="button">
+                    <Pressable
+                        style={styles.botaoVerTodas}
+                        onPress={() => {
+                            setFiltro(null);
+                            setFiltroDia(null);
+                        }}
+                        accessibilityRole="button"
+                    >
                         <Text style={styles.botaoEscuroTexto}>Ver todas</Text>
                     </Pressable>
                 </View>
@@ -545,7 +562,9 @@ export default function Finances({ navigation, route }: Props) {
                 ListEmptyComponent={
                     carregando || erro !== null ? null : (
                         <Text style={styles.vazio}>
-                            {filtro === null
+                            {filtroDia !== null
+                                ? `Nenhuma transação em ${formatarData(filtroDia)}.`
+                                : filtro === null
                                 ? `Nenhuma transação em ${nomeDoMes(mes).toLowerCase()}.`
                                 : `Nenhuma transação de ${filtro} em ${nomeDoMes(mes).toLowerCase()}.`}
                         </Text>

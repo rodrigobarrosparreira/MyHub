@@ -1,4 +1,4 @@
-import { Categoria, MesDoHistorico, Renda, ResultadoDaImportacao, Transacao, TransacaoImportada } from "../types/financas";
+import { Categoria, ContaFixa, MesDoHistorico, Renda, ResultadoDaImportacao, Transacao, TransacaoImportada } from "../types/financas";
 import { requisitar } from "./http";
 
 // Chamadas do módulo de Finanças no backend.
@@ -77,4 +77,24 @@ export function buscarHistorico(ate: string, meses = 6): Promise<MesDoHistorico[
     return requisitar<MesDoHistorico[]>(
         `/api/financas/historico?ate=${encodeURIComponent(ate)}&meses=${meses}`
     );
+}
+
+// ---------------------------------------------------------------- contas fixas
+
+export type DadosDaConta = Omit<ContaFixa, "id">;
+
+export function listarContas(): Promise<ContaFixa[]> {
+    return requisitar<ContaFixa[]>("/api/financas/contas");
+}
+
+export function criarConta(dados: DadosDaConta): Promise<ContaFixa> {
+    return requisitar<ContaFixa>("/api/financas/contas", { metodo: "POST", corpo: dados });
+}
+
+export function atualizarConta(id: string, dados: DadosDaConta): Promise<ContaFixa> {
+    return requisitar<ContaFixa>(`/api/financas/contas/${encodeURIComponent(id)}`, { metodo: "PUT", corpo: dados });
+}
+
+export function removerConta(id: string): Promise<void> {
+    return requisitar<void>(`/api/financas/contas/${encodeURIComponent(id)}`, { metodo: "DELETE" });
 }

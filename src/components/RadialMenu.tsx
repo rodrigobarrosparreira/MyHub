@@ -11,6 +11,7 @@ import Animated, {
   runOnJS,
   SharedValue,
 } from 'react-native-reanimated';
+import { vibrar } from '../device/vibracao';
 import { Ionicons } from '@expo/vector-icons';
 
 export interface RadialMenuItem {
@@ -46,9 +47,18 @@ export default function RadialMenu({ items, botaoFechado }: RadialMenuProps) {
   const startRotation = useSharedValue(0);
 
   const maxSteps = Math.max(0, items.length - 2);
+
+  // Ao girar o arco, cada "encaixe" num novo passo dá um toque de seleção.
+  const trocarPasso = (passo: number) => {
+    if (passo !== rotationStep) {
+      vibrar('selecao');
+    }
+    setRotationStep(passo);
+  };
   const maxScroll = maxSteps * ANGLE_STEP;
 
   const toggleMenu = () => {
+    vibrar('leve');
     if (isOpen) {
       openProgress.value = withTiming(0, {
         duration: 140,
@@ -82,7 +92,7 @@ export default function RadialMenu({ items, botaoFechado }: RadialMenuProps) {
     .onEnd(() => {
       const step = Math.min(Math.max(Math.round(rotationOffset.value / ANGLE_STEP), 0), maxSteps);
       rotationOffset.value = withTiming(step * ANGLE_STEP, { duration: 150 });
-      runOnJS(setRotationStep)(step);
+      runOnJS(trocarPasso)(step);
     });
 
   const fabAnimatedStyle = useAnimatedStyle(() => {

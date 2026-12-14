@@ -39,3 +39,13 @@ jest.mock("@react-native-community/datetimepicker", () => {
         default: (props) => React.createElement(View, { testID: "seletor-de-data", ...props }),
     };
 });
+
+// Vibração: no teste não há motor de vibração. As funções viram mocks que
+// resolvem na hora, e os testes podem conferir qual feedback foi pedido.
+jest.mock("expo-haptics", () => ({
+    impactAsync: jest.fn(() => Promise.resolve()),
+    selectionAsync: jest.fn(() => Promise.resolve()),
+    notificationAsync: jest.fn(() => Promise.resolve()),
+    ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
+    NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
+}));

@@ -15,7 +15,7 @@ Ordem sugerida de estudo:
 3. [Configuração e ponto de entrada](#4-configuração-e-ponto-de-entrada)
 4. [App.tsx](#5-apptsx--o-esqueleto-do-app)
 5. [Tipos](#6-srctypes--o-formato-dos-dados), [navegação](#7-srcnavigationnavigationrefts--navegar-de-fora-das-telas), [armazenamento](#8-srcstorage--salvar-e-carregar-do-celular) e [notificações](#9-srcnotificationslembretests--avisos-agendados)
-6. As telas: [Home e Health](#10-telas-simples-home-e-health), [Gym](#11-gymtsx--lista-de-exercícios), [Exercise](#12-exercisetsx--registros-de-um-exercício) e [Reminders](#13-reminderstsx--lembretes)
+6. As telas: [Home](#10-tela-simples-home), [Gym](#11-gymtsx--lista-de-exercícios), [Exercise](#12-exercisetsx--registros-de-um-exercício) e [Reminders](#13-reminderstsx--lembretes)
 7. [O menu circular](#14-radialmenutsx--o-menu-circular) (a parte mais difícil)
 8. [Fluxos completos](#15-fluxos-completos-do-toque-até-o-dado-salvo) e [perguntas prováveis](#16-perguntas-prováveis-e-respostas-curtas)
 
@@ -28,7 +28,6 @@ O My Hub é um app em **React Native** com **Expo**, escrito em **TypeScript**. 
 | Tela | O que faz |
 |---|---|
 | Início (`Home`) | Tela inicial, só com um texto por enquanto |
-| Saúde (`Health`) | Tela com um botão que leva para a de Treino |
 | Treino (`Gym`) | Cadastro de exercícios. Tocar num exercício abre a tela `Exercise` |
 | Exercício (`Exercise`) | Registros de peso, séries e repetições de um exercício, com histórico |
 | Lembretes (`Reminders`) | Lembretes com data e hora que geram uma notificação agendada |
@@ -71,7 +70,6 @@ app/
     │   └── lembretes.ts      agendar/cancelar notificações dos lembretes
     ├── screens/              uma tela por arquivo
     │   ├── Home.tsx
-    │   ├── Health.tsx
     │   ├── Gym.tsx
     │   ├── Exercise.tsx
     │   └── Reminders.tsx
@@ -361,7 +359,7 @@ Este arquivo esconde da tela toda a complicação das notificações. A tela só
 
 ---
 
-## 10. Telas simples: Home e Health
+## 10. Tela simples: Home
 
 ### `Home.tsx`
 
@@ -369,13 +367,8 @@ Este arquivo esconde da tela toda a complicação das notificações. A tela só
 - **L4–10**: o componente devolve uma `View` com um `Text`.
 - **L13–22**: estilos. `container` ocupa a tela toda (`flex: 1`) e centraliza o conteúdo nos dois eixos.
 
-### `Health.tsx`
-
-- **L2–3**: importa o tipo de props de tela e a lista de telas.
-- **L5**: `type Props = NativeStackScreenProps<RootStackParamList, "Health">` define as props que a tela `Health` recebe da navegação. Com isso, `navigation` fica tipado.
-- **L7**: `{navigation}: Props` usa *desestruturação* para pegar só a prop `navigation`.
-- **L11**: um `Pressable` que, ao ser tocado, chama `navigation.navigate("Gym")`. É o mesmo que escolher "Treino" no menu, mas a partir de um botão da tela.
-- **L32**: `"#7ea2e874"` é uma cor com transparência (os dois últimos dígitos, `74`, são a opacidade).
+A antiga tela Saúde (`Health.tsx`) foi removida: ela só tinha um botão que
+levava para Treino, e o menu agora abre Treino direto.
 
 ---
 
@@ -390,7 +383,7 @@ Permite **adicionar, editar e apagar** exercícios. Tocar num exercício abre a 
 - **L3**: `useFocusEffect`, explicado na seção 3.4.
 - **L5**: `Ionicons`, os ícones.
 - **L7–8**: o tipo `Exercicio` e as funções de `storage`.
-- **L10**: props da tela, igual à Health.
+- **L10**: props da tela: `NativeStackScreenProps<RootStackParamList, "Gym">` deixa `navigation` tipado.
 
 ### Estado (L13–15)
 

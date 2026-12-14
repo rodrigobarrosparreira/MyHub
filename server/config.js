@@ -37,6 +37,22 @@ function textoOuNulo(valor) {
 
 const TAMANHO_MINIMO_DO_TOKEN = 16;
 
+function lerHora(valor) {
+    const texto = textoOuNulo(valor);
+
+    if (texto === null) {
+        return 8;
+    }
+
+    const hora = Number(texto);
+
+    if (!Number.isInteger(hora) || hora < 0 || hora > 23) {
+        throw new Error("HORA_DOS_AVISOS deve ser um número inteiro de 0 a 23.");
+    }
+
+    return hora;
+}
+
 /**
  * Monta a configuração a partir de um objeto de ambiente.
  * Recebe o ambiente por parâmetro para poder ser testada sem mexer no processo.
@@ -65,5 +81,9 @@ export function lerConfiguracao(ambiente = process.env) {
         token,
         tls: certificado === null ? null : { certificado, chave },
         origemCors: textoOuNulo(ambiente.CORS_ORIGIN) ?? "*",
+        // Arquivo JSON da conta de serviço do Firebase (push). null = push desligado.
+        contaDoFirebase: textoOuNulo(ambiente.FIREBASE_SERVICE_ACCOUNT),
+        // A partir de que hora os avisos do dia (contas, pagamento, treino) saem.
+        horaDosAvisos: lerHora(ambiente.HORA_DOS_AVISOS),
     };
 }

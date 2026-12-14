@@ -18,6 +18,12 @@ const anoAtual = new Date().getFullYear();
 const passado = { date: `${anoAtual - 1}-01-01`, name: "Confraternização", type: "national" };
 const futuro = { date: `${anoAtual + 1}-12-25`, name: "Natal", type: "national" };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const propriedades = (params?: { ano?: number; data?: string }): any => ({
+    navigation: { navigate: jest.fn() },
+    route: { key: "h", name: "Holidays", params },
+});
+
 let alerta: jest.SpyInstance;
 
 beforeEach(() => {
@@ -28,11 +34,11 @@ beforeEach(() => {
     adicionar.mockResolvedValue({});
 });
 
-describe("<Holidays />", () => {
+describe("<Holidays {...propriedades()} />", () => {
     test("busca o ano atual e mostra só os próximos por padrão", async () => {
         buscarFeriados.mockResolvedValue([passado, futuro]);
 
-        await render(<Holidays />);
+        await render(<Holidays {...propriedades()} />);
 
         expect(await screen.findByText("Natal")).toBeOnTheScreen();
         expect(screen.queryByText("Confraternização")).toBeNull();
@@ -42,7 +48,7 @@ describe("<Holidays />", () => {
 
     test("desmarcar o filtro mostra o ano inteiro", async () => {
         buscarFeriados.mockResolvedValue([passado, futuro]);
-        await render(<Holidays />);
+        await render(<Holidays {...propriedades()} />);
         await screen.findByText("Natal");
 
         await fireEvent.press(screen.getByText("Mostrar apenas os que ainda vão acontecer"));
@@ -52,7 +58,7 @@ describe("<Holidays />", () => {
 
     test("trocar o ano faz nova consulta", async () => {
         buscarFeriados.mockResolvedValue([]);
-        await render(<Holidays />);
+        await render(<Holidays {...propriedades()} />);
         await screen.findByText(`Nenhum feriado ainda por vir em ${anoAtual}.`);
 
         await fireEvent.press(screen.getByLabelText("Próximo ano"));
@@ -67,7 +73,7 @@ describe("<Holidays />", () => {
 
     test("erro de rede mostra a faixa e permite tentar de novo", async () => {
         buscarFeriados.mockRejectedValueOnce(new feriados.ErroDoServicoExterno("Sem internet", null, true));
-        await render(<Holidays />);
+        await render(<Holidays {...propriedades()} />);
 
         expect(await screen.findByText("Sem internet")).toBeOnTheScreen();
 
@@ -79,7 +85,7 @@ describe("<Holidays />", () => {
 
     test("cria lembrete a partir do feriado pelo estado global", async () => {
         buscarFeriados.mockResolvedValue([futuro]);
-        await render(<Holidays />);
+        await render(<Holidays {...propriedades()} />);
         await screen.findByText("Natal");
 
         await fireEvent.press(screen.getByText("Lembrete"));
@@ -91,7 +97,7 @@ describe("<Holidays />", () => {
     test("feriado que já passou e falha do servidor viram alerta", async () => {
         buscarFeriados.mockResolvedValue([passado, futuro]);
         adicionar.mockRejectedValue(new Error("servidor fora"));
-        await render(<Holidays />);
+        await render(<Holidays {...propriedades()} />);
         await screen.findByText("Natal");
         await fireEvent.press(screen.getByText("Mostrar apenas os que ainda vão acontecer"));
 

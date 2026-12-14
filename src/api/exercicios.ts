@@ -23,6 +23,14 @@ export function renomearExercicio(id: string, nome: string): Promise<Exercicio> 
     return requisitar<Exercicio>(`/api/exercicios/${encodeURIComponent(id)}`, { metodo: "PUT", corpo: { nome } });
 }
 
+/** Dias da semana do treino (0 = domingo ... 6 = sábado). */
+export function definirDiasDaSemana(id: string, diasDaSemana: number[]): Promise<Exercicio> {
+    return requisitar<Exercicio>(`/api/exercicios/${encodeURIComponent(id)}/dias`, {
+        metodo: "PUT",
+        corpo: { diasDaSemana },
+    });
+}
+
 export function removerExercicio(id: string): Promise<void> {
     return requisitar<void>(`/api/exercicios/${encodeURIComponent(id)}`, { metodo: "DELETE" });
 }

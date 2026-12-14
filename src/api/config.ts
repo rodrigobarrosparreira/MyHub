@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
-import { avaliarUrl } from "./seguranca";
+import { AvaliacaoDaUrl, avaliarUrl } from "./seguranca";
+import { Resultado, falha, sucesso } from "../dominio/resultado";
 
 // Endereço do backend (server/).
 //
@@ -45,10 +46,59 @@ export function resolverUrlDaApi(configurada: string | undefined, host: string |
     return `http://${host ?? "localhost"}:${PORTA_PADRAO}`;
 }
 
-export const API_URL = resolverUrlDaApi(
+/** Endereço de fábrica: o do .env na build ou, sem ele, o do Metro. */
+export const URL_PADRAO = resolverUrlDaApi(
     process.env.EXPO_PUBLIC_API_URL,
     hostDoMetro(Constants as unknown as ConfiguracaoDoExpo)
 );
 
-/** Resultado da checagem de segurança do endereço, feita uma vez na abertura. */
-export const SEGURANCA_DA_API = avaliarUrl(API_URL);
+// Endereço em uso. Começa no padrão e pode ser trocado na tela Perfil
+// (usarUrlDaApi), o que é essencial no APK: lá não existe Metro, e o IP do
+// computador muda de uma rede Wi-Fi para outra. Trocar o endereço não exige
+// gerar outro APK.
+let urlAtual = URL_PADRAO;
+let segurancaAtual = avaliarUrl(URL_PADRAO);
+
+export function urlDaApi(): string {
+    return urlAtual;
+}
+
+/** Checagem de segurança do endereço em uso (refeita a cada troca). */
+export function segurancaDaApi(): AvaliacaoDaUrl {
+    return segurancaAtual;
+}
+
+/** Passa a usar `url` (null = voltar ao padrão). */
+export function usarUrlDaApi(url: string | null): void {
+    urlAtual = url === null ? URL_PADRAO : url;
+    segurancaAtual = avaliarUrl(urlAtual);
+}
+
+/**
+ * Lê o endereço digitado pela pessoa. Aceita formas curtas, para facilitar na
+ * hora: "192.168.0.10" vira "http://192.168.0.10:3333".
+ */
+export function normalizarEnderecoDoServidor(texto: string): Resultado<string> {
+    let endereco = texto.trim().replace(/\/+$/, "");
+
+    if (endereco === "") {
+        return falha("Digite o endereço do servidor, por exemplo 192.168.0.10.");
+    }
+
+    if (!/^https?:\/\//i.test(endereco)) {
+        endereco = `http://${endereco}`;
+    }
+
+    // Sem porta no HTTP: usa a do backend. (HTTPS fica com a padrão, 443.)
+    if (/^http:\/\/[^/:]+$/i.test(endereco)) {
+        endereco = `${endereco}:${PORTA_PADRAO}`;
+    }
+
+    const avaliacao = avaliarUrl(endereco);
+
+    if (!avaliacao.permitida) {
+        return falha(avaliacao.motivo ?? "Endereço recusado.");
+    }
+
+    return sucesso(endereco);
+}

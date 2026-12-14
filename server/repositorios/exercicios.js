@@ -6,11 +6,20 @@
 import { randomUUID } from "node:crypto";
 import { banco } from "../db.js";
 
+/** "1,3,5" -> [1, 3, 5]. */
+function lerDias(texto) {
+    return (texto ?? "")
+        .split(",")
+        .filter((parte) => parte !== "")
+        .map(Number);
+}
+
 function converterExercicio(linha) {
     return {
         id: linha.id,
         nome: linha.nome,
         criadoEm: linha.criado_em,
+        diasDaSemana: lerDias(linha.dias_da_semana),
         registros: [],
     };
 }
@@ -27,7 +36,7 @@ function converterRegistro(linha) {
 
 export function listarExercicios() {
     const exercicios = banco
-        .prepare("SELECT id, nome, criado_em FROM exercicios ORDER BY criado_em")
+        .prepare("SELECT id, nome, criado_em, dias_da_semana FROM exercicios ORDER BY criado_em")
         .all()
         .map(converterExercicio);
 
@@ -58,7 +67,7 @@ export function listarExercicios() {
 
 export function obterExercicio(id) {
     const linha = banco
-        .prepare("SELECT id, nome, criado_em FROM exercicios WHERE id = ?")
+        .prepare("SELECT id, nome, criado_em, dias_da_semana FROM exercicios WHERE id = ?")
         .get(id);
 
     if (linha === undefined) {
@@ -94,6 +103,19 @@ export function renomearExercicio(id, nome) {
     const resultado = banco
         .prepare("UPDATE exercicios SET nome = ? WHERE id = ?")
         .run(nome, id);
+
+    if (resultado.changes === 0) {
+        return null;
+    }
+
+    return obterExercicio(id);
+}
+
+/** Define em que dias da semana o exercício é treinado (0 = domingo). Devolve null se não existe. */
+export function definirDiasDaSemana(id, dias) {
+    const resultado = banco
+        .prepare("UPDATE exercicios SET dias_da_semana = ? WHERE id = ?")
+        .run([...dias].sort((a, b) => a - b).join(","), id);
 
     if (resultado.changes === 0) {
         return null;

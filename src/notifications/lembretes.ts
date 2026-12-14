@@ -8,7 +8,8 @@ export const notificacoesDisponiveis = !(rodandoNoExpoGo && Platform.OS === "and
 let modulo: typeof import("expo-notifications") | null = null;
 let handlerConfigurado = false;
 
-function obterModulo() {
+/** Módulo expo-notifications, ou null onde ele não funciona (Expo Go no Android). */
+export function obterModulo() {
     if (!notificacoesDisponiveis) {
         return null;
     }
@@ -64,6 +65,8 @@ export async function agendarNotificacao(
         content: {
             title: titulo,
             body: texto,
+            // Tocar na notificação abre a tela de Lembretes (ver push.ts).
+            data: { tela: "Reminders", params: "{}" },
         },
         trigger: {
             type: notificacoes.SchedulableTriggerInputTypes.DATE,

@@ -95,7 +95,42 @@ banco.exec(`
         nome      TEXT PRIMARY KEY,
         criada_em TEXT NOT NULL
     );
+
+    -- Contas fixas (despesas esperadas): aluguel, internet, academia...
+    -- Aparecem no calendário todo mês, no dia de vencimento.
+    CREATE TABLE IF NOT EXISTS contas_fixas (
+        id        TEXT PRIMARY KEY,
+        nome      TEXT    NOT NULL,
+        valor     REAL    NOT NULL,
+        dia       INTEGER NOT NULL CHECK (dia BETWEEN 1 AND 31),
+        categoria TEXT    NOT NULL,
+        criada_em TEXT    NOT NULL
+    );
+
+    -- Notificações push: aparelhos que pediram para receber avisos (o token
+    -- é o endereço do aparelho no Firebase Cloud Messaging) e os avisos já
+    -- enviados, para o mesmo aviso não chegar duas vezes no mesmo dia.
+    CREATE TABLE IF NOT EXISTS dispositivos (
+        token         TEXT PRIMARY KEY,
+        plataforma    TEXT NOT NULL,
+        criado_em     TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS avisos_enviados (
+        chave      TEXT PRIMARY KEY,
+        enviado_em TEXT NOT NULL
+    );
 `);
+
+// Migração: bancos criados antes da agenda de treinos não têm a coluna dos
+// dias da semana. SQLite não tem "ADD COLUMN IF NOT EXISTS", então a coluna é
+// procurada antes. Formato: "1,3,5" (0 = domingo ... 6 = sábado).
+const colunasDeExercicios = banco.prepare("PRAGMA table_info(exercicios)").all();
+
+if (!colunasDeExercicios.some((coluna) => coluna.name === "dias_da_semana")) {
+    banco.exec("ALTER TABLE exercicios ADD COLUMN dias_da_semana TEXT NOT NULL DEFAULT ''");
+}
 
 /** Categorias com que o app começa. */
 export const CATEGORIAS_PADRAO = [

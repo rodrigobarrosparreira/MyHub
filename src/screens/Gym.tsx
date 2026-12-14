@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { View, Text, TextInput, Pressable, FlatList, StyleSheet, Alert } from "react-native";
+import { View, Text, TextInput, Pressable, FlatList, StyleSheet } from "react-native";
+import { alertar } from "../components/alerta";
 import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,6 +18,7 @@ import { useMensagem } from "../hooks/useMensagem";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
 import { descreverUltimoRegistro, validarNomeDoExercicio } from "../dominio/exercicios";
+import { descreverDiasDaSemana } from "../dominio/calendario";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Gym">;
 
@@ -65,7 +67,7 @@ export default function Gym({ navigation }: Props) {
         const validacao = validarNomeDoExercicio(nome);
 
         if (!validacao.ok) {
-            Alert.alert("Atenção", validacao.mensagem);
+            alertar("Atenção", validacao.mensagem);
             return;
         }
 
@@ -94,7 +96,7 @@ export default function Gym({ navigation }: Props) {
             setSemConexao(false);
             cancelarEdicao();
         } catch (problema) {
-            Alert.alert("Não foi possível salvar", descreverErro(problema));
+            alertar("Não foi possível salvar", descreverErro(problema));
         } finally {
             setSalvando(false);
         }
@@ -124,12 +126,12 @@ export default function Gym({ navigation }: Props) {
                 cancelarEdicao();
             }
         } catch (problema) {
-            Alert.alert("Não foi possível apagar", descreverErro(problema));
+            alertar("Não foi possível apagar", descreverErro(problema));
         }
     }
 
     function confirmarExclusao(exercicio: Exercicio) {
-        Alert.alert("Apagar exercício", `Apagar "${exercicio.nome}" e todo o histórico?`, [
+        alertar("Apagar exercício", `Apagar "${exercicio.nome}" e todo o histórico?`, [
             { text: "Cancelar", style: "cancel" },
             { text: "Apagar", style: "destructive", onPress: () => apagar(exercicio) },
         ]);
@@ -205,6 +207,9 @@ export default function Gym({ navigation }: Props) {
                                     <Text style={styles.cardTitulo}>{item.nome}</Text>
                                     <Text style={styles.cardInfo}>
                                         {descreverUltimoRegistro(item)}
+                                    </Text>
+                                    <Text style={styles.cardInfo}>
+                                        Dias: {descreverDiasDaSemana(item.diasDaSemana)}
                                     </Text>
                                 </Pressable>
 

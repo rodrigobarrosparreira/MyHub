@@ -49,3 +49,10 @@ coverage/
 
 # banco de dados local do backend
 server/data/
+
+# Firebase: configuração do app Android e chave da conta de serviço do servidor
+google-services.json
+*firebase-adminsdk*.json
+
+# CSVs de demonstração: gerados pelo npm run demo com as datas do dia
+demo/

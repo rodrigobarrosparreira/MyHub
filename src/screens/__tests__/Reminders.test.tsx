@@ -37,9 +37,11 @@ function estado(extra: Partial<ReturnType<typeof useLembretes>> = {}) {
     return valor;
 }
 
-async function renderizar() {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await render(<Reminders navigation={navegacao as any} route={{ key: "r", name: "Reminders" } as any} />);
+async function renderizar(destaque?: string) {
+    await render(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        <Reminders navigation={navegacao as any} route={{ key: "r", name: "Reminders", params: destaque && { destaque } } as any} />
+    );
 }
 
 let alerta: jest.SpyInstance;
@@ -161,5 +163,14 @@ describe("<Reminders />", () => {
         expect(screen.getByText(/Mostrando os lembretes salvos no aparelho/)).toBeOnTheScreen();
         await fireEvent.press(screen.getByText("Tentar novamente"));
         expect(valor.recarregar).toHaveBeenCalledWith();
+    });
+
+    test("vindo do calendário, o lembrete tocado fica destacado", async () => {
+        estado({ lembretes: [lembrete("a"), lembrete("b")] });
+
+        await renderizar("b");
+
+        expect(screen.getByTestId("lembrete-b")).toHaveStyle({ borderColor: "#2563EB" });
+        expect(screen.getByTestId("lembrete-a")).not.toHaveStyle({ borderColor: "#2563EB" });
     });
 });

@@ -60,7 +60,7 @@ async function apertarNoAlerta(texto: string) {
 
 const navegacao = { navigate: jest.fn() };
 
-async function renderizar(params?: { mes?: string; categoria?: string }) {
+async function renderizar(params?: { mes?: string; categoria?: string; dia?: string }) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await render(<Finances navigation={navegacao as any} route={{ key: "f", name: "Finances", params } as any} />);
 }
@@ -474,5 +474,30 @@ describe("<Finances />", () => {
         await waitFor(() => expect(apiMock.listarTransacoes).toHaveBeenLastCalledWith("2026-09"));
         expect(await screen.findByText("Ver todas")).toBeOnTheScreen();
         expect(screen.queryByText("Padaria do Bairro")).toBeNull();
+    });
+
+    test("vindo do calendário mostra só os gastos do dia; trocar de mês desfaz", async () => {
+        const outroDia: Transacao = { ...padaria, id: "t4", identificador: "id-4", data: "2026-11-02", descricao: "Mercado", valor: -70 };
+        apiMock.listarTransacoes.mockResolvedValue([padaria, outroDia]);
+
+        await renderizar({ mes: "2026-11", dia: "2026-11-02" });
+
+        expect(await screen.findByText("Mercado")).toBeOnTheScreen();
+        expect(screen.queryByText("Padaria do Bairro")).toBeNull();
+        expect(screen.getByText("02/11/2026")).toBeOnTheScreen();
+        expect(screen.getByText("1 transação · R$ 70,00")).toBeOnTheScreen();
+
+        await fireEvent.press(screen.getByLabelText("Próximo mês"));
+        await waitFor(() => expect(apiMock.listarTransacoes).toHaveBeenLastCalledWith("2026-12"));
+        expect(screen.queryByText("Ver todas")).toBeNull();
+    });
+
+    test("dia sem transações e Ver todas", async () => {
+        await renderizar({ mes: "2026-11", dia: "2026-11-20" });
+
+        expect(await screen.findByText("Nenhuma transação em 20/11/2026.")).toBeOnTheScreen();
+
+        await fireEvent.press(screen.getByText("Ver todas"));
+        expect(await screen.findByText("Padaria do Bairro")).toBeOnTheScreen();
     });
 });

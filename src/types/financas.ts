@@ -60,3 +60,13 @@ export type MesDoHistorico = {
     entradas: number;
     categorias: { categoria: string; total: number }[];
 };
+
+/** Conta fixa (despesa esperada) que vence todo mês no mesmo dia. */
+export type ContaFixa = {
+    id: string;
+    nome: string;
+    valor: number;
+    /** Dia do vencimento (1 a 31). Em meses mais curtos, cai no último dia. */
+    dia: number;
+    categoria: string;
+};

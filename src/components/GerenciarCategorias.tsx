@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { View, Text, TextInput, Pressable, Modal, ScrollView, StyleSheet, Alert } from "react-native";
+import { View, Text, TextInput, Pressable, Modal, ScrollView, StyleSheet } from "react-native";
+import { alertar } from "./alerta";
 import { Ionicons } from "@expo/vector-icons";
 import { Categoria } from "../types/financas";
 import { TAMANHO_MAXIMO_DO_NOME_DA_CATEGORIA, validarNomeDaCategoria } from "../dominio/financas";
@@ -33,7 +34,7 @@ export default function GerenciarCategorias({ visivel, categorias, aoFechar, aoC
         );
 
         if (!validacao.ok) {
-            Alert.alert("Atenção", validacao.mensagem);
+            alertar("Atenção", validacao.mensagem);
             return;
         }
 

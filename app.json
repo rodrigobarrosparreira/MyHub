@@ -1,13 +1,14 @@
 {
   "expo": {
-    "name": "MyHubApp",
+    "name": "MyHub",
     "slug": "MyHubApp",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.myhub.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -15,7 +16,12 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "package": "com.myhub.app",
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -27,6 +33,20 @@
         {
           "cameraPermission": "O MyHub usa a câmera para você tirar a foto do seu perfil.",
           "photosPermission": "O MyHub acessa suas fotos para você escolher a imagem do seu perfil."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0F172A"
         }
       ]
     ]

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { View, Text, TextInput, Pressable, FlatList, StyleSheet, Alert } from "react-native";
+import { View, Text, TextInput, Pressable, FlatList, StyleSheet } from "react-native";
+import { vibrar } from "../device/vibracao";
+import { alertar } from "../components/alerta";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../types/navigation";
@@ -9,6 +11,7 @@ import { descreverErro, ficouSemConexao } from "../api/http";
 import {
     obterExercicio,
     criarRegistro,
+    definirDiasDaSemana,
     atualizarRegistro,
     removerRegistro,
 } from "../api/exercicios";
@@ -25,10 +28,15 @@ import {
 
 type Props = NativeStackScreenProps<RootStackParamList, "Exercise">;
 
+const SIGLAS_DOS_DIAS = ["D", "S", "T", "Q", "Q", "S", "S"];
+const NOMES_DOS_DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+
 export default function Exercise({ route }: Props) {
     const { id } = route.params;
 
     const [registros, setRegistros] = useState<Registro[]>([]);
+    /** Dias da semana do treino (0 = domingo); aparecem no calendário. */
+    const [dias, setDias] = useState<number[]>([]);
     const [peso, setPeso] = useState("");
     const [series, setSeries] = useState("");
     const [repeticoes, setRepeticoes] = useState("");
@@ -50,6 +58,7 @@ export default function Exercise({ route }: Props) {
                 .then(
                     (exercicio) => {
                         setRegistros(exercicio.registros);
+                        setDias(exercicio.diasDaSemana ?? []);
                         setErro(null);
                         setSemConexao(false);
                     },
@@ -59,6 +68,7 @@ export default function Exercise({ route }: Props) {
                         const salvo = cache.find((e) => e.id === id);
 
                         setRegistros(salvo === undefined ? [] : salvo.registros);
+                        setDias(salvo?.diasDaSemana ?? []);
                         setErro(descreverErro(problema));
                         setSemConexao(ficouSemConexao(problema));
                     }
@@ -87,12 +97,33 @@ export default function Exercise({ route }: Props) {
         }
     }
 
+    async function alternarDia(dia: number) {
+        vibrar("selecao");
+        const anteriores = dias;
+        const novos = dias.includes(dia) ? dias.filter((d) => d !== dia) : [...dias, dia].sort((a, b) => a - b);
+
+        // Muda na hora e desfaz se o servidor recusar.
+        setDias(novos);
+
+        try {
+            const exercicio = await definirDiasDaSemana(id, novos);
+            const cache = await lerCache();
+
+            if (cache.some((e) => e.id === id)) {
+                await gravarCache(cache.map((e) => (e.id === id ? { ...e, diasDaSemana: exercicio.diasDaSemana } : e)));
+            }
+        } catch (problema) {
+            setDias(anteriores);
+            alertar("Não foi possível salvar os dias", descreverErro(problema));
+        }
+    }
+
     async function salvar() {
         // Mesmas regras do backend, escritas em src/dominio/registros.ts.
         const validacao = validarRegistro({ peso, series, repeticoes });
 
         if (!validacao.ok) {
-            Alert.alert("Atenção", validacao.mensagem);
+            alertar("Atenção", validacao.mensagem);
             return;
         }
 
@@ -119,7 +150,7 @@ export default function Exercise({ route }: Props) {
             setSemConexao(false);
             cancelarEdicao();
         } catch (problema) {
-            Alert.alert("Não foi possível salvar", descreverErro(problema));
+            alertar("Não foi possível salvar", descreverErro(problema));
         } finally {
             setSalvando(false);
         }
@@ -155,12 +186,12 @@ export default function Exercise({ route }: Props) {
                 cancelarEdicao();
             }
         } catch (problema) {
-            Alert.alert("Não foi possível apagar", descreverErro(problema));
+            alertar("Não foi possível apagar", descreverErro(problema));
         }
     }
 
     function confirmarExclusao(registro: Registro) {
-        Alert.alert("Apagar registro", "Tem certeza que quer apagar este registro?", [
+        alertar("Apagar registro", "Tem certeza que quer apagar este registro?", [
             { text: "Cancelar", style: "cancel" },
             { text: "Apagar", style: "destructive", onPress: () => apagar(registro) },
         ]);
@@ -183,6 +214,26 @@ export default function Exercise({ route }: Props) {
                     aoTentarNovamente={tentarDeNovo}
                 />
             )}
+
+            <Text style={styles.label}>Dias do treino (aparecem no calendário)</Text>
+            <View style={styles.dias}>
+                {SIGLAS_DOS_DIAS.map((sigla, dia) => {
+                    const marcado = dias.includes(dia);
+
+                    return (
+                        <Pressable
+                            key={NOMES_DOS_DIAS[dia]}
+                            style={[styles.dia, marcado && styles.diaMarcado]}
+                            onPress={() => alternarDia(dia)}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: marcado }}
+                            accessibilityLabel={NOMES_DOS_DIAS[dia]}
+                        >
+                            <Text style={[styles.diaTexto, marcado && styles.diaTextoMarcado]}>{sigla}</Text>
+                        </Pressable>
+                    );
+                })}
+            </View>
 
             <View style={styles.form}>
                 <View style={styles.campo}>
@@ -298,6 +349,32 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         padding: 16,
+    },
+    dias: {
+        flexDirection: "row",
+        gap: 6,
+        marginBottom: 16,
+    },
+    dia: {
+        flex: 1,
+        minHeight: 48,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 24,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        backgroundColor: "#FFFFFF",
+    },
+    diaMarcado: {
+        backgroundColor: "#0F172A",
+        borderColor: "#0F172A",
+    },
+    diaTexto: {
+        color: "#0F172A",
+        fontWeight: "600",
+    },
+    diaTextoMarcado: {
+        color: "#FFFFFF",
     },
     form: {
         flexDirection: "row",

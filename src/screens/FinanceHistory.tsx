@@ -244,7 +244,8 @@ export default function FinanceHistory({ navigation, route }: Props) {
                                         >
                                             {escolhido && ponto.temDados && (
                                                 <Text style={styles.valorDaBarra} numberOfLines={1}>
-                                                    {formatarMoeda(ponto.valor).replace(",00", "")}
+                                                    {/* Sem centavos: o valor inteiro cabe em cima da barra. */}
+                                                    {formatarMoeda(Math.round(ponto.valor)).replace(",00", "")}
                                                 </Text>
                                             )}
                                             {ponto.temDados ? (
@@ -453,9 +454,10 @@ const styles = StyleSheet.create({
         borderTopColor: "#64748B",
         zIndex: 1,
     },
+    // À esquerda: o mês escolhido costuma ser a última barra, à direita.
     rotuloDaMedia: {
         position: "absolute",
-        right: 0,
+        left: 0,
         top: -16,
         fontSize: 11,
         color: "#475569",

@@ -42,7 +42,7 @@ describe("com notificações disponíveis", () => {
 
         expect(mockNotificacoes.setNotificationHandler).toHaveBeenCalledTimes(1);
         expect(mockNotificacoes.scheduleNotificationAsync).toHaveBeenCalledWith({
-            content: { title: "Título", body: "Texto" },
+            content: { title: "Título", body: "Texto", data: { tela: "Reminders", params: "{}" } },
             trigger: { type: "date", date: quando },
         });
         expect(mockNotificacoes.cancelScheduledNotificationAsync).toHaveBeenCalledWith("id-123");

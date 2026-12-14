@@ -33,6 +33,9 @@ O aplicativo também consulta um **serviço externo**, a
 - expo-image-picker para a câmera e a galeria de fotos
 - expo-file-system para guardar a foto do perfil e ler o CSV importado
 - expo-document-picker para escolher o CSV do Nubank
+- expo-haptics para o feedback tátil (vibração curta nas ações)
+- Firebase Cloud Messaging para as notificações push (no APK)
+- expo-build-properties para a build de release (HTTP liberado só na rede local)
 
 **Qualidade**
 
@@ -45,6 +48,7 @@ O aplicativo também consulta um **serviço externo**, a
 - Node.js com o módulo nativo `node:http` (sem framework)
 - SQLite com o módulo nativo `node:sqlite`
 - Nenhuma dependência externa — não há `npm install` dentro de `server/`
+- Push pelo FCM (API HTTP v1) com JWT assinado pelo `node:crypto`
 
 ## Execução
 
@@ -80,6 +84,46 @@ qual endereço está usando no rodapé da tela inicial. Para apontar para outro
 servidor, defina `EXPO_PUBLIC_API_URL` no `.env`. Fora da rede local o endereço
 precisa ser `https://` — o app recusa HTTP para a internet.
 
+## Versão instalável (APK)
+
+```bash
+npm run apk
+```
+
+O APK sai em `dist/MyHub.apk`. O script compila numa cópia em caminho curto
+(`D:\myhub-build`), porque no Windows o caminho longo e com espaços faz o CMake
+falhar — detalhes em [docs/etapa-11.md](docs/etapa-11.md). Como no
+APK não há Metro para descobrir o computador, o endereço do servidor é
+escolhido no próprio app, em **Perfil → Servidor** (basta digitar o IP; fica
+salvo no aparelho). Para as notificações push, configure o Firebase antes de
+gerar o APK — passo a passo em [docs/etapa-11.md](docs/etapa-11.md). Checklist
+do dia da apresentação em [docs/apresentacao.md](docs/apresentacao.md).
+
+## Demonstração (para apresentar)
+
+```bash
+npm run demo
+```
+
+Sobe o backend com um **banco só de demonstração** (`server/data/demo.db`,
+recriado a cada execução), com dados inventados: renda, contas fixas, 5 meses
+de gastos, três treinos com dias da semana e registros, e lembretes perto de
+hoje. O banco normal (`server/data/myhub.db`) não é tocado; para voltar a ele,
+use `npm run server`.
+
+O mês atual fica vazio de propósito. O comando gera em `demo/` a fatura e o
+extrato desse mês (`fatura-AAAA-MM.csv` e `extrato-AAAA-MM.csv`, só até o dia
+de hoje), para importar ao vivo em Finanças. Copie os dois para a pasta
+Downloads do celular. Neles o transporte está bem acima da média, e há duas
+compras sem categoria (Pet Shop Amigo e Loja do Bairro) para mostrar a troca de
+categoria. Rode o comando no dia da apresentação, para as datas baterem com o
+calendário.
+
+Roteiro sugerido: Início → Finanças (importar a fatura e o extrato) → Comparar
+meses (Transporte) → Calendário (tocar num dia, num lembrete, numa conta, num
+treino e em "Gastos do dia") → fechar o app e rodar `npm run push -- avisos` no
+computador → tocar na notificação.
+
 ## Testes e qualidade
 
 ```bash
@@ -93,8 +137,8 @@ npm run quality          # tudo acima, em sequência
 
 | Suíte | Testes | Cobertura de linhas |
 |---|---|---|
-| App (`src/**/__tests__`) | 301 (unidade, componentes, telas, estado global) | 94,4 % |
-| Backend (`server/__tests__`) | 46 (unidade + integração HTTP com SQLite em memória) | 98,4 % |
+| App (`src/**/__tests__`) | 359 (unidade, componentes, telas, estado global, push) | 94,4 % |
+| Backend (`server/__tests__`) | 61 (unidade + integração HTTP com SQLite em memória + FCM simulado) | 98,9 % |
 
 Os testes não precisam de internet, servidor ou celular: `fetch`, AsyncStorage,
 câmera, notificações e banco são simulados. Resultados completos em
@@ -117,15 +161,16 @@ câmera, notificações e banco são simulados. Resultados completos em
 
 | Tela | Arquivo | O que faz |
 |---|---|---|
-| Início | `src/screens/Home.tsx` | Painel com o resumo vindo do backend |
-| Saúde | `src/screens/Health.tsx` | Área de saúde, dá acesso à tela de Treino |
+| Início | `src/screens/Home.tsx` | Painel com o resumo vindo do backend e o cartão "Hoje" (atalho do calendário) |
 | Treino | `src/screens/Gym.tsx` | Cadastro dos exercícios |
-| Exercício | `src/screens/Exercise.tsx` | Histórico de treinos de um exercício |
+| Exercício | `src/screens/Exercise.tsx` | Histórico de treinos de um exercício e dias da semana do treino |
 | Lembretes | `src/screens/Reminders.tsx` | Lembretes com data, hora e notificação agendada |
 | Feriados | `src/screens/Holidays.tsx` | Feriados nacionais vindos da BrasilAPI, com atalho para virar lembrete |
-| Perfil | `src/screens/Profile.tsx` | Nome e foto do usuário, tirada na câmera ou escolhida na galeria |
+| Perfil | `src/screens/Profile.tsx` | Nome e foto do usuário (câmera ou galeria), notificações push e endereço do servidor |
 | Finanças | `src/screens/Finances.tsx` | Renda mensal, importação do CSV do Nubank (fatura e extrato), gastos do mês por categoria, categorias próprias |
 | Comparar meses | `src/screens/FinanceHistory.tsx` | Gastos dos últimos 6 meses (total ou por categoria), média, peso de cada categoria no mês |
+| Calendário | `src/screens/Calendar.tsx` | Mês com feriados, lembretes, treinos, dia do pagamento, contas fixas e gastos de cada dia; tocar abre o item na tela dele |
+| Contas fixas | `src/screens/Bills.tsx` | Despesas esperadas todo mês (nome, valor, dia do vencimento, categoria) |
 
 A navegação é feita por um menu circular acionado no canto inferior da tela,
 posicionado para ficar ao alcance do polegar.
@@ -145,6 +190,7 @@ exigem o cabeçalho `Authorization: Bearer <token>` (sem ele: 401).
 | GET PUT DELETE | `/api/exercicios/{id}` |
 | POST | `/api/exercicios/{id}/registros` |
 | PUT DELETE | `/api/exercicios/{id}/registros/{registroId}` |
+| PUT | `/api/exercicios/{id}/dias` |
 | GET POST | `/api/lembretes` |
 | PUT DELETE | `/api/lembretes/{id}` |
 | GET DELETE | `/api/financas/transacoes?mes=AAAA-MM` |
@@ -154,6 +200,12 @@ exigem o cabeçalho `Authorization: Bearer <token>` (sem ele: 401).
 | GET POST | `/api/financas/categorias` |
 | DELETE | `/api/financas/categorias/{nome}` |
 | GET | `/api/financas/historico?ate=AAAA-MM&meses=6` |
+| GET POST | `/api/financas/contas` |
+| PUT DELETE | `/api/financas/contas/{id}` |
+| POST DELETE | `/api/dispositivos` |
+| GET | `/api/notificacoes` |
+| POST | `/api/notificacoes/teste` |
+| POST | `/api/notificacoes/avisos-do-dia` |
 
 Erros são devolvidos como `{ "erro": "mensagem" }`. Detalhes em
 [docs/etapa-05.md](docs/etapa-05.md).
@@ -194,6 +246,8 @@ backend. Detalhes em [docs/etapa-07.md](docs/etapa-07.md).
 |---|---|---|---|
 | Câmera e galeria de fotos | `expo-image-picker` | tela Perfil (foto do usuário) | câmera e fotos/mídia |
 | Notificações agendadas | `expo-notifications` | lembretes | notificações |
+| Notificações push | `expo-notifications` + FCM | avisos do servidor (contas, pagamento, treino) | notificações |
+| Vibração | `expo-haptics` | sucesso, erro, confirmação, seleção, menu | nenhuma |
 | Armazenamento de arquivos | `expo-file-system` | cópia da foto para a pasta do app; leitura do CSV | nenhuma (pasta privada do app) |
 | Seletor de arquivos | `expo-document-picker` | tela Finanças (CSV do Nubank) | nenhuma (o sistema abre o seletor) |
 
@@ -227,11 +281,11 @@ index.js
 src/
   api/                       chamadas HTTP, checagem de HTTPS e token de acesso
   components/                menu circular, avatar, faixa de aviso, indicador de carga
-  device/                    recursos do aparelho (câmera e galeria)
+  device/                    recursos do aparelho (câmera, galeria, arquivos, vibração)
   dominio/                   regras de negócio puras (validações e cálculos), por funcionalidade
   hooks/                     mensagem de sucesso temporária
   navigation/                referência de navegação usada pelo menu
-  notifications/             agendamento e cancelamento de notificações
+  notifications/             notificações locais (lembretes) e push
   screens/                   telas do app
   state/                     estado global (providers e reducers de perfil e lembretes)
   storage/                   cache local e perfil (AsyncStorage)
@@ -246,6 +300,7 @@ server/
   db.js                      SQLite e criação das tabelas
   http.js                    utilidades de requisição e resposta
   validacao.js               validação dos dados recebidos
+  push/                      push pelo FCM, avisos do dia e agendador
   rotas/                     endpoints da API
   repositorios/              SQL de cada área
   __tests__/                 testes do backend (node:test)
@@ -258,6 +313,10 @@ docs/
   etapa-06.md                Etapa 6 — integração com a BrasilAPI
   etapa-07.md                Etapa 7 — estado global e recursos do dispositivo
   etapa-08.md                Etapa 8 — segurança, testes e qualidade de código
+  etapa-09.md                Etapa 9 — módulo de finanças
+  etapa-10.md                Etapa 10 — calendário integrado
+  etapa-11.md                Etapa 11 — feedback, push e versão de produção
+  apresentacao.md            checklist do dia e mapa do código
   resultados/                saída das execuções de testes, cobertura e lint
   guia-do-codigo.md          explicação do código arquivo por arquivo
 ```

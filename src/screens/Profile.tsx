@@ -1,14 +1,6 @@
 import { useState } from "react";
-import {
-    View,
-    Text,
-    TextInput,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Alert,
-    Linking,
-} from "react-native";
+import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, Linking } from "react-native";
+import { alertar } from "../components/alerta";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../types/navigation";
@@ -18,6 +10,8 @@ import { useMensagem } from "../hooks/useMensagem";
 import Avatar from "../components/Avatar";
 import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
+import ConfigurarServidor from "../components/ConfigurarServidor";
+import ConfigurarNotificacoes from "../components/ConfigurarNotificacoes";
 import { AvisoDaFoto, avisoDoResultadoDaFoto } from "../dominio/perfil";
 import { textoDosPendentes } from "../dominio/lembretes";
 
@@ -38,7 +32,9 @@ export default function Profile(props: Props) {
 
 function PerfilCarregado({ navigation }: Props) {
     const { perfil, definirNome, trocarFoto, removerFoto } = usePerfil();
-    const { pendentes, proximo } = useLembretes();
+    const { pendentes, proximo, recarregar } = useLembretes();
+    // Muda a cada troca de servidor, para a seção Notificações consultar o novo.
+    const [trocasDeServidor, setTrocasDeServidor] = useState(0);
     const { mensagem, mostrar } = useMensagem();
 
     const [nome, setNome] = useState(perfil.nome);
@@ -70,7 +66,7 @@ function PerfilCarregado({ navigation }: Props) {
     }
 
     function confirmarRemocao() {
-        Alert.alert("Remover foto", "Apagar a foto do perfil deste aparelho?", [
+        alertar("Remover foto", "Apagar a foto do perfil deste aparelho?", [
             { text: "Cancelar", style: "cancel" },
             {
                 text: "Remover",
@@ -206,6 +202,17 @@ function PerfilCarregado({ navigation }: Props) {
                         : `Próximo: ${proximo.titulo}`}
                 </Text>
             </Pressable>
+
+            <Text style={styles.titulo}>Notificações</Text>
+            <ConfigurarNotificacoes key={trocasDeServidor} />
+
+            <Text style={styles.titulo}>Servidor</Text>
+            <ConfigurarServidor
+                aoTrocar={() => {
+                    setTrocasDeServidor((n) => n + 1);
+                    recarregar(false);
+                }}
+            />
 
             <Text style={styles.rodape}>
                 A foto e o nome ficam apenas neste aparelho. Os lembretes mostrados aqui vêm do

@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { View, Text, Pressable, FlatList, StyleSheet, Alert } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { View, Text, Pressable, FlatList, StyleSheet } from "react-native";
+import { alertar } from "../components/alerta";
 import { Ionicons } from "@expo/vector-icons";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { RootStackParamList } from "../types/navigation";
 import { Feriado } from "../types/feriado";
 import {
     buscarFeriados,
@@ -20,15 +23,38 @@ import {
     montarLembreteDoFeriado,
 } from "../dominio/feriados";
 
-export default function Holidays() {
-    const [ano, setAno] = useState(new Date().getFullYear());
-    const [somenteProximos, setSomenteProximos] = useState(true);
+type Props = NativeStackScreenProps<RootStackParamList, "Holidays">;
+
+export default function Holidays({ route }: Props) {
+    const [ano, setAno] = useState(route.params?.ano ?? new Date().getFullYear());
+    // Vindo do calendário com um feriado escolhido, mostra o ano inteiro: o
+    // feriado tocado pode já ter passado.
+    const [somenteProximos, setSomenteProximos] = useState(route.params?.data === undefined);
+    const [destaque, setDestaque] = useState(route.params?.data ?? null);
+    const [pedidoAplicado, setPedidoAplicado] = useState(route.params);
 
     const [feriados, setFeriados] = useState<Feriado[]>([]);
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState<string | null>(null);
     const [semConexao, setSemConexao] = useState(false);
     const [criandoPara, setCriandoPara] = useState<string | null>(null);
+
+    // Novo pedido do calendário com a tela já aberta: aplica durante a
+    // renderização, sem efeito extra (como em Finanças).
+    if (route.params !== pedidoAplicado) {
+        setPedidoAplicado(route.params);
+
+        if (route.params?.data !== undefined) {
+            setDestaque(route.params.data);
+            setSomenteProximos(false);
+        }
+
+        if (route.params?.ano !== undefined && route.params.ano !== ano) {
+            setCarregando(true);
+            setErro(null);
+            setAno(route.params.ano);
+        }
+    }
 
     // Criar lembrete a partir do feriado passa pelo estado global.
     const { adicionar } = useLembretes();
@@ -88,6 +114,15 @@ export default function Holidays() {
     }
 
     const visiveis = feriadosVisiveis(feriados, somenteProximos);
+    const lista = useRef<FlatList<Feriado>>(null);
+    const indiceDoDestaque = visiveis.findIndex((f) => f.date === destaque);
+
+    // Rola até o feriado destacado assim que a lista estiver na tela.
+    useEffect(() => {
+        if (!carregando && indiceDoDestaque > 0) {
+            lista.current?.scrollToIndex({ index: indiceDoDestaque, animated: true, viewPosition: 0.3 });
+        }
+    }, [carregando, indiceDoDestaque]);
 
     // Usa o feriado consultado no serviço externo para criar um lembrete no
     // backend do próprio projeto: é aqui que a Etapa 6 encosta na Etapa 5.
@@ -95,7 +130,7 @@ export default function Holidays() {
         const montado = montarLembreteDoFeriado(feriado);
 
         if (!montado.ok) {
-            Alert.alert("Atenção", montado.mensagem);
+            alertar("Atenção", montado.mensagem);
             return;
         }
 
@@ -110,7 +145,7 @@ export default function Holidays() {
 
             mostrar(`Lembrete criado para ${feriado.name}.`);
         } catch (problema) {
-            Alert.alert("Não foi possível criar o lembrete", descreverErro(problema));
+            alertar("Não foi possível criar o lembrete", descreverErro(problema));
         } finally {
             setCriandoPara(null);
         }
@@ -166,7 +201,15 @@ export default function Holidays() {
                 <Carregando texto="Consultando os feriados na BrasilAPI..." />
             ) : (
                 <FlatList
+                    ref={lista}
                     data={visiveis}
+                    onScrollToIndexFailed={(info) => {
+                        // O item ainda não foi medido: tenta de novo depois do desenho.
+                        setTimeout(
+                            () => lista.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.3 }),
+                            250
+                        );
+                    }}
                     keyExtractor={(item) => `${item.date}-${item.name}`}
                     contentContainerStyle={styles.lista}
                     refreshing={false}
@@ -193,7 +236,7 @@ export default function Holidays() {
                         const criando = criandoPara === item.date;
 
                         return (
-                            <View style={styles.card}>
+                            <View style={[styles.card, item.date === destaque && styles.cardDestacado]}>
                                 <View style={styles.cardConteudo}>
                                     <Text style={styles.cardTitulo}>{item.name}</Text>
                                     <Text style={styles.cardData}>{formatarDataDoFeriado(data)}</Text>
@@ -224,6 +267,11 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         padding: 16,
+    },
+    cardDestacado: {
+        borderWidth: 2,
+        borderColor: "#7C3AED",
+        backgroundColor: "#F5F3FF",
     },
     seletorDeAno: {
         flexDirection: "row",

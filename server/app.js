@@ -7,6 +7,7 @@ import { rotasDeExercicios } from "./rotas/exercicios.js";
 import { rotasDeFinancas } from "./rotas/financas.js";
 import { rotasDeLembretes } from "./rotas/lembretes.js";
 import { rotasDeResumo } from "./rotas/resumo.js";
+import { rotasDeNotificacoes } from "./rotas/notificacoes.js";
 
 const rotas = [
     {
@@ -23,6 +24,7 @@ const rotas = [
     ...rotasDeExercicios,
     ...rotasDeLembretes,
     ...rotasDeFinancas,
+    ...rotasDeNotificacoes,
 ];
 
 export function procurarRota(metodo, caminho) {

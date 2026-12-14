@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { View, Text, Pressable, ScrollView, StyleSheet, RefreshControl } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -6,7 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../types/navigation";
 import { Resumo } from "../types/resumo";
 import { buscarResumo } from "../api/resumo";
-import { API_URL, SEGURANCA_DA_API } from "../api/config";
+import { segurancaDaApi, urlDaApi } from "../api/config";
 import { descreverErro, ficouSemConexao } from "../api/http";
 import { usePerfil, useLembretes } from "../state";
 import Avatar from "../components/Avatar";
@@ -17,7 +17,13 @@ import { textoDosExercicios } from "../dominio/exercicios";
 import { descreverRegistro } from "../dominio/registros";
 import { saudacao } from "../dominio/perfil";
 import { formatarDataHora } from "../utils/formatacao";
-import { descreverUsoDaRenda, formatarMoeda } from "../dominio/financas";
+import { descreverUsoDaRenda, formatarMoeda, mesDe } from "../dominio/financas";
+import { FontesCarregadas, buscarFontesDoCalendario } from "../api/calendario";
+import { dataLocal, descreverDia, montarEventos } from "../dominio/calendario";
+import { APARENCIA_DOS_TIPOS } from "../components/aparenciaDosEventos";
+
+/** Quantos eventos de hoje aparecem no cartão; o resto vira "+N no calendário". */
+const EVENTOS_NO_CARTAO = 3;
 
 type Props = NativeStackScreenProps<RootStackParamList, "Home">;
 
@@ -26,12 +32,15 @@ export default function Home({ navigation }: Props) {
     // aparelho) e os lembretes (lista compartilhada com as telas de Lembretes e
     // de Feriados). Nenhum dos dois é carregado aqui.
     const { perfil, removerFoto } = usePerfil();
-    const { pendentes, proximo, recarregar } = useLembretes();
+    const { lembretes, pendentes, proximo, recarregar } = useLembretes();
 
     const [resumo, setResumo] = useState<Resumo | null>(null);
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState<string | null>(null);
     const [semConexao, setSemConexao] = useState(false);
+
+    // Cartão "Hoje": as mesmas fontes do calendário, só do mês atual.
+    const [fontesDoMes, setFontesDoMes] = useState<FontesCarregadas | null>(null);
 
     // O resumo do treino é calculado pelo backend, então não tem cópia local:
     // sem servidor, a tela mostra o erro com a opção de tentar de novo.
@@ -53,10 +62,23 @@ export default function Home({ navigation }: Props) {
         }
     }, []);
 
+    const carregarHoje = useCallback(async () => {
+        const { fontes } = await buscarFontesDoCalendario(mesDe());
+
+        setFontesDoMes(fontes);
+    }, []);
+
     useFocusEffect(
         useCallback(() => {
             carregar();
-        }, [carregar])
+            carregarHoje();
+        }, [carregar, carregarHoje])
+    );
+
+    const hoje = dataLocal(new Date());
+    const eventosDeHoje = useMemo(
+        () => (fontesDoMes === null ? [] : montarEventos({ ...fontesDoMes, lembretes }, mesDe()).get(hoje) ?? []),
+        [fontesDoMes, lembretes, hoje]
     );
 
     return (
@@ -68,6 +90,7 @@ export default function Home({ navigation }: Props) {
                     refreshing={false}
                     onRefresh={() => {
                         carregar(false);
+                        carregarHoje();
                         recarregar(false);
                     }}
                 />
@@ -98,6 +121,48 @@ export default function Home({ navigation }: Props) {
             )}
 
             <View style={styles.cartoes}>
+                {/* Atalho do calendário: o que tem hoje, de todas as áreas. */}
+                <Pressable
+                    style={styles.cartao}
+                    onPress={() => navigation.navigate("Calendar")}
+                    accessibilityRole="button"
+                    accessibilityHint="Abre o calendário"
+                >
+                    <View style={styles.cartaoTopo}>
+                        <Ionicons name="calendar-outline" size={20} color="#0F172A" />
+                        <Text style={styles.cartaoTitulo}>Hoje</Text>
+                        <Text style={styles.cartaoData}>{descreverDia(hoje)}</Text>
+                    </View>
+
+                    {fontesDoMes === null ? (
+                        <Text style={styles.detalhe}>Carregando o dia...</Text>
+                    ) : eventosDeHoje.length === 0 ? (
+                        <Text style={styles.detalhe}>Nada marcado para hoje.</Text>
+                    ) : (
+                        <View style={styles.eventos}>
+                            {eventosDeHoje.slice(0, EVENTOS_NO_CARTAO).map((evento) => {
+                                const aparencia = APARENCIA_DOS_TIPOS[evento.tipo];
+
+                                return (
+                                    <View key={evento.id} style={styles.evento}>
+                                        <Ionicons name={aparencia.icone} size={18} color={aparencia.cor} />
+                                        <Text style={[styles.eventoTexto, evento.feito && styles.eventoFeito]} numberOfLines={1}>
+                                            {evento.hora === null ? "" : `${evento.hora}  `}
+                                            {evento.titulo}
+                                            {evento.detalhe === null ? "" : ` · ${evento.detalhe}`}
+                                        </Text>
+                                    </View>
+                                );
+                            })}
+                            {eventosDeHoje.length > EVENTOS_NO_CARTAO && (
+                                <Text style={styles.detalhe}>
+                                    +{eventosDeHoje.length - EVENTOS_NO_CARTAO} no calendário
+                                </Text>
+                            )}
+                        </View>
+                    )}
+                </Pressable>
+
                 {/* Cartão alimentado pelo estado global: criar um lembrete em
                     qualquer tela já aparece aqui, sem nova consulta ao backend. */}
                 <Pressable style={styles.cartao} onPress={() => navigation.navigate("Reminders")}>
@@ -159,8 +224,8 @@ export default function Home({ navigation }: Props) {
             </View>
 
             <Text style={styles.rodape}>
-                Servidor: {API_URL}
-                {SEGURANCA_DA_API.segura ? " · HTTPS" : " · rede local (HTTP)"}
+                Servidor: {urlDaApi()}
+                {segurancaDaApi().segura ? " · HTTPS" : " · rede local (HTTP)"}
             </Text>
         </ScrollView>
     );
@@ -210,6 +275,28 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: "bold",
         color: "#0F172A",
+    },
+    cartaoData: {
+        flex: 1,
+        textAlign: "right",
+        color: "#64748B",
+        fontSize: 13,
+    },
+    eventos: {
+        marginTop: 12,
+        gap: 8,
+    },
+    evento: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+    },
+    eventoTexto: {
+        flex: 1,
+        color: "#0F172A",
+    },
+    eventoFeito: {
+        color: "#64748B",
     },
     destaque: {
         fontSize: 22,

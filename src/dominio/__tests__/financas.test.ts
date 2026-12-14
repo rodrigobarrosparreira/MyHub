@@ -1,5 +1,7 @@
 import {
     categorizar,
+    filtrarPorDia,
+    validarConta,
     categoriasDoHistorico,
     descreverFatia,
     serieMensal,
@@ -525,5 +527,45 @@ describe("serieMensal", () => {
     test("categorias do período, da maior para a menor", () => {
         expect(categoriasDoHistorico(historico)).toEqual(["Alimentação", "Transporte"]);
         expect(categoriasDoHistorico([mes("2026-11", { Estorno: -5 })])).toEqual([]);
+    });
+});
+
+describe("contas fixas e filtro por dia", () => {
+    test("valida o formulário da conta", () => {
+        expect(validarConta("  Aluguel ", "1.200,00", "5", "Moradia")).toEqual({
+            ok: true,
+            valor: { nome: "Aluguel", valor: 1200, dia: 5, categoria: "Moradia" },
+        });
+
+        for (const [args, mensagem] of [
+            [["", "10", "5", "Moradia"], "Escreva o nome"],
+            [["x".repeat(61), "10", "5", "Moradia"], "no máximo 60"],
+            [["A", "zero", "5", "Moradia"], "Digite o valor"],
+            [["A", "0", "5", "Moradia"], "Digite o valor"],
+            [["A", "10", "", "Moradia"], "de 1 a 31"],
+            [["A", "10", "32", "Moradia"], "de 1 a 31"],
+            [["A", "10", "5", null], "Escolha uma categoria"],
+        ] as [[string, string, string, string | null], string][]) {
+            const resultado = validarConta(...args);
+            expect(!resultado.ok && resultado.mensagem).toContain(mensagem);
+        }
+    });
+
+    test("filtra transações de um dia", () => {
+        const base: Transacao = {
+            id: "1",
+            origem: "conta",
+            identificador: "1",
+            data: "2026-11-05",
+            descricao: "x",
+            forma: "Pix",
+            valor: -1,
+            tipo: "gasto",
+            categoria: "Outros",
+        };
+        const lista = [base, { ...base, id: "2", data: "2026-11-06" }];
+
+        expect(filtrarPorDia(lista, "2026-11-05").map((t) => t.id)).toEqual(["1"]);
+        expect(filtrarPorDia(lista, null)).toBe(lista);
     });
 });

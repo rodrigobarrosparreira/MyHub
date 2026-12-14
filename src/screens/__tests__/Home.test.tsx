@@ -3,18 +3,21 @@ import Home from "../Home";
 import { buscarResumo } from "../../api/resumo";
 import { ErroDeApi } from "../../api/http";
 import { useLembretes, usePerfil } from "../../state";
+import { buscarFontesDoCalendario } from "../../api/calendario";
+import { FONTES_VAZIAS } from "../../dominio/calendario";
 
 jest.mock("../../api/resumo");
+jest.mock("../../api/calendario");
 jest.mock("../../state", () => ({ useLembretes: jest.fn(), usePerfil: jest.fn() }));
 
 const navegacao = { navigate: jest.fn() };
 const recarregar = jest.fn();
 
-function configurar({ nome = "", pendentes = 0, proximo = null as null | object } = {}) {
+function configurar({ nome = "", pendentes = 0, proximo = null as null | object, lembretes = [] as object[] } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     jest.mocked(usePerfil).mockReturnValue({ perfil: { nome, fotoUri: null }, removerFoto: jest.fn() } as any);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    jest.mocked(useLembretes).mockReturnValue({ pendentes, proximo, recarregar } as any);
+    jest.mocked(useLembretes).mockReturnValue({ lembretes, pendentes, proximo, recarregar } as any);
 }
 
 async function renderizar() {
@@ -22,7 +25,10 @@ async function renderizar() {
     await render(<Home navigation={navegacao as any} route={{ key: "h", name: "Home" } as any} />);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(buscarFontesDoCalendario).mockResolvedValue({ fontes: FONTES_VAZIAS, falhas: [] });
+});
 
 describe("<Home />", () => {
     test("painel completo com resumo do servidor e estado global", async () => {
@@ -97,5 +103,57 @@ describe("<Home />", () => {
 
         expect(navegacao.navigate).toHaveBeenCalledWith("Gym");
         expect(navegacao.navigate).toHaveBeenCalledWith("Finances");
+    });
+
+    test("cartão Hoje: eventos de hoje, '+N no calendário' e atalho", async () => {
+        const agora = new Date();
+        const em = (hora: number) =>
+            new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), hora, 0).toISOString();
+        const lembrete = (id: string, titulo: string, hora: number) => ({
+            id,
+            titulo,
+            texto: "",
+            quando: em(hora),
+            concluido: false,
+            notificacaoId: null,
+        });
+
+        configurar({ lembretes: [lembrete("1", "Dentista", 9), lembrete("2", "Mercado", 10)] });
+        jest.mocked(buscarResumo).mockResolvedValue({
+            totalExercicios: 0,
+            ultimoRegistro: null,
+            lembretesPendentes: 0,
+            proximoLembrete: null,
+            financas: { gastosDoMes: 0, rendaMensal: 0 },
+        });
+        jest.mocked(buscarFontesDoCalendario).mockResolvedValue({
+            fontes: {
+                ...FONTES_VAZIAS,
+                contas: [{ id: "c", nome: "Aluguel", valor: 1200, dia: agora.getDate(), categoria: "Moradia" }],
+                renda: { valorMensal: 3000, diaDoPagamento: agora.getDate() },
+            },
+            falhas: [],
+        });
+
+        await renderizar();
+
+        // Ordem do calendário: pagamento, conta, lembretes. Três aparecem.
+        expect(await screen.findByText("Dia do pagamento · R$ 3.000,00")).toBeOnTheScreen();
+        expect(screen.getByText("Aluguel · R$ 1.200,00 · Moradia")).toBeOnTheScreen();
+        expect(screen.getByText("09:00  Dentista")).toBeOnTheScreen();
+        expect(screen.queryByText("10:00  Mercado")).toBeNull();
+        expect(screen.getByText("+1 no calendário")).toBeOnTheScreen();
+
+        await fireEvent.press(screen.getByText("Hoje"));
+        expect(navegacao.navigate).toHaveBeenCalledWith("Calendar");
+    });
+
+    test("cartão Hoje vazio", async () => {
+        configurar();
+        jest.mocked(buscarResumo).mockRejectedValue(new ErroDeApi("off", null, true));
+
+        await renderizar();
+
+        expect(await screen.findByText("Nada marcado para hoje.")).toBeOnTheScreen();
     });
 });

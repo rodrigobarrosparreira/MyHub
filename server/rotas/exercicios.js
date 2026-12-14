@@ -66,6 +66,34 @@ export const rotasDeExercicios = [
         },
     },
     {
+        metodo: "PUT",
+        padrao: /^\/api\/exercicios\/([^/]+)\/dias$/,
+        async acao(requisicao, resposta, [id]) {
+            const corpo = await lerCorpo(requisicao);
+            const dias = corpo.diasDaSemana;
+
+            if (
+                !Array.isArray(dias) ||
+                dias.length > 7 ||
+                dias.some((dia) => !Number.isInteger(dia) || dia < 0 || dia > 6) ||
+                new Set(dias).size !== dias.length
+            ) {
+                throw new ErroHttp(
+                    400,
+                    'O campo "diasDaSemana" deve ser uma lista de dias de 0 (domingo) a 6 (sábado), sem repetir.'
+                );
+            }
+
+            const exercicio = repositorio.definirDiasDaSemana(id, dias);
+
+            if (exercicio === null) {
+                throw new ErroHttp(404, "Exercício não encontrado.");
+            }
+
+            responderJson(resposta, 200, exercicio);
+        },
+    },
+    {
         metodo: "DELETE",
         padrao: /^\/api\/exercicios\/([^/]+)$/,
         async acao(requisicao, resposta, [id]) {

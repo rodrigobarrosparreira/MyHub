@@ -1,5 +1,5 @@
 import { ErroDeApi, descreverErro, ficouSemConexao, requisitar } from "../http";
-import { listarExercicios, criarExercicio, renomearExercicio, removerExercicio, obterExercicio, criarRegistro, atualizarRegistro, removerRegistro } from "../exercicios";
+import { listarExercicios, criarExercicio, renomearExercicio, definirDiasDaSemana, removerExercicio, obterExercicio, criarRegistro, atualizarRegistro, removerRegistro } from "../exercicios";
 import { listarLembretes, criarLembrete, atualizarLembrete, removerLembrete } from "../lembretes";
 import { buscarResumo } from "../resumo";
 
@@ -8,10 +8,8 @@ import { buscarResumo } from "../resumo";
 const mockSeguranca = { permitida: true, motivo: null as string | null };
 
 jest.mock("../config", () => ({
-    API_URL: "http://192.168.0.10:3333",
-    get SEGURANCA_DA_API() {
-        return mockSeguranca;
-    },
+    urlDaApi: () => "http://192.168.0.10:3333",
+    segurancaDaApi: () => mockSeguranca,
 }));
 
 function respostaFalsa(status: number, corpo?: unknown) {
@@ -135,6 +133,7 @@ describe("módulos de recurso montam método e caminho corretos", () => {
         ["criarExercicio", () => criarExercicio("Supino"), "POST", "/api/exercicios"],
         ["renomearExercicio", () => renomearExercicio("1", "X"), "PUT", "/api/exercicios/1"],
         ["removerExercicio", () => removerExercicio("1"), "DELETE", "/api/exercicios/1"],
+        ["definirDiasDaSemana", () => definirDiasDaSemana("1", [1, 3]), "PUT", "/api/exercicios/1/dias"],
         ["criarRegistro", () => criarRegistro("1", { peso: 1, series: 1, repeticoes: 1 }), "POST", "/api/exercicios/1/registros"],
         ["atualizarRegistro", () => atualizarRegistro("1", "2", { peso: 1, series: 1, repeticoes: 1 }), "PUT", "/api/exercicios/1/registros/2"],
         ["removerRegistro", () => removerRegistro("1", "2"), "DELETE", "/api/exercicios/1/registros/2"],

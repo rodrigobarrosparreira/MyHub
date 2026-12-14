@@ -276,6 +276,7 @@ export function removerCategoria(nome) {
         movidas = Number(
             banco.prepare("UPDATE transacoes SET categoria = 'Outros' WHERE categoria = ?").run(nome).changes
         );
+        banco.prepare("UPDATE contas_fixas SET categoria = 'Outros' WHERE categoria = ?").run(nome);
         banco.prepare("DELETE FROM regras_de_categoria WHERE categoria = ?").run(nome);
         banco.prepare("DELETE FROM categorias WHERE nome = ?").run(nome);
         banco.exec("COMMIT");
@@ -344,4 +345,46 @@ export function historicoMensal(ate, quantidade) {
             .map(([categoria, total]) => ({ categoria, total: centavos(total) }))
             .sort((a, b) => b.total - a.total),
     }));
+}
+
+// ---------------------------------------------------------------- contas fixas
+
+function converterConta(linha) {
+    return { id: linha.id, nome: linha.nome, valor: linha.valor, dia: linha.dia, categoria: linha.categoria };
+}
+
+/** Contas fixas, na ordem do dia de vencimento. */
+export function listarContas() {
+    return banco
+        .prepare("SELECT id, nome, valor, dia, categoria FROM contas_fixas ORDER BY dia, nome")
+        .all()
+        .map(converterConta);
+}
+
+export function obterConta(id) {
+    const linha = banco.prepare("SELECT id, nome, valor, dia, categoria FROM contas_fixas WHERE id = ?").get(id);
+
+    return linha === undefined ? null : converterConta(linha);
+}
+
+export function criarConta(dados) {
+    const id = randomUUID();
+
+    banco
+        .prepare("INSERT INTO contas_fixas (id, nome, valor, dia, categoria, criada_em) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(id, dados.nome, dados.valor, dados.dia, dados.categoria, new Date().toISOString());
+
+    return obterConta(id);
+}
+
+export function atualizarConta(id, dados) {
+    const resultado = banco
+        .prepare("UPDATE contas_fixas SET nome = ?, valor = ?, dia = ?, categoria = ? WHERE id = ?")
+        .run(dados.nome, dados.valor, dados.dia, dados.categoria, id);
+
+    return resultado.changes === 0 ? null : obterConta(id);
+}
+
+export function removerConta(id) {
+    return banco.prepare("DELETE FROM contas_fixas WHERE id = ?").run(id).changes > 0;
 }

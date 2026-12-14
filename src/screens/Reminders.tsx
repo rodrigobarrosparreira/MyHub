@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
-import { View, Text, TextInput, Pressable, FlatList, StyleSheet, Alert } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { View, Text, TextInput, Pressable, FlatList, StyleSheet } from "react-native";
+import { alertar } from "../components/alerta";
 import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,7 +18,7 @@ import { formatarDataHora, formatarHora } from "../utils/formatacao";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Reminders">;
 
-export default function Reminders({ navigation }: Props) {
+export default function Reminders({ navigation, route }: Props) {
     // A lista, o carregamento e as operações vêm do estado global: as mesmas
     // informações alimentam a tela Início e a tela de Feriados.
     const {
@@ -39,6 +40,17 @@ export default function Reminders({ navigation }: Props) {
 
     const { mensagem, mostrar } = useMensagem();
 
+    // Lembrete tocado no calendário: fica destacado e a lista rola até ele.
+    const destaque = route.params?.destaque ?? null;
+    const lista = useRef<FlatList<Lembrete>>(null);
+    const indiceDoDestaque = lembretes.findIndex((l) => l.id === destaque);
+
+    useEffect(() => {
+        if (!carregando && indiceDoDestaque > 0) {
+            lista.current?.scrollToIndex({ index: indiceDoDestaque, animated: true, viewPosition: 0.3 });
+        }
+    }, [carregando, indiceDoDestaque]);
+
     useFocusEffect(
         useCallback(() => {
             // Sincroniza com o servidor sem o indicador de carga: a lista do
@@ -54,7 +66,7 @@ export default function Reminders({ navigation }: Props) {
         const validacao = validarNovoLembrete({ titulo, texto, quando });
 
         if (!validacao.ok) {
-            Alert.alert("Atenção", validacao.mensagem);
+            alertar("Atenção", validacao.mensagem);
             return;
         }
 
@@ -68,7 +80,7 @@ export default function Reminders({ navigation }: Props) {
             limparFormulario();
             mostrar("Lembrete salvo no servidor.");
         } catch (problema) {
-            Alert.alert("Não foi possível salvar", descreverErro(problema));
+            alertar("Não foi possível salvar", descreverErro(problema));
         } finally {
             setSalvando(false);
         }
@@ -94,7 +106,7 @@ export default function Reminders({ navigation }: Props) {
 
             mostrar(concluiu ? "Lembrete concluído." : "Lembrete reaberto.");
         } catch (problema) {
-            Alert.alert("Não foi possível atualizar", descreverErro(problema));
+            alertar("Não foi possível atualizar", descreverErro(problema));
         }
     }
 
@@ -103,12 +115,12 @@ export default function Reminders({ navigation }: Props) {
             await apagar(lembrete);
             mostrar("Lembrete apagado.");
         } catch (problema) {
-            Alert.alert("Não foi possível apagar", descreverErro(problema));
+            alertar("Não foi possível apagar", descreverErro(problema));
         }
     }
 
     function confirmarExclusao(lembrete: Lembrete) {
-        Alert.alert("Apagar lembrete", 'Apagar "' + lembrete.titulo + '"?', [
+        alertar("Apagar lembrete", 'Apagar "' + lembrete.titulo + '"?', [
             { text: "Cancelar", style: "cancel" },
             { text: "Apagar", style: "destructive", onPress: () => apagarLembrete(lembrete) },
         ]);
@@ -209,14 +221,29 @@ export default function Reminders({ navigation }: Props) {
                 <Carregando texto="Buscando lembretes no servidor..." />
             ) : (
                 <FlatList
+                    ref={lista}
                     data={lembretes}
+                    onScrollToIndexFailed={(info) => {
+                        // O item ainda não foi medido: tenta de novo depois do desenho.
+                        setTimeout(
+                            () => lista.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.3 }),
+                            250
+                        );
+                    }}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.lista}
                     refreshing={false}
                     onRefresh={() => recarregar(false)}
                     ListEmptyComponent={<Text style={styles.vazio}>Nenhum lembrete ainda.</Text>}
                     renderItem={({ item }) => (
-                        <View style={[styles.card, item.concluido && styles.cardConcluido]}>
+                        <View
+                            testID={`lembrete-${item.id}`}
+                            style={[
+                                styles.card,
+                                item.concluido && styles.cardConcluido,
+                                item.id === destaque && styles.cardDestacado,
+                            ]}
+                        >
                             <Pressable
                                 style={styles.icone}
                                 onPress={() => alternar(item)}
@@ -345,6 +372,11 @@ const styles = StyleSheet.create({
     },
     cardConcluido: {
         backgroundColor: "#F8FAFC",
+    },
+    cardDestacado: {
+        borderWidth: 2,
+        borderColor: "#2563EB",
+        backgroundColor: "#EFF6FF",
     },
     cardConteudo: {
         flex: 1,

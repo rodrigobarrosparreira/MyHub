@@ -1,4 +1,4 @@
-import { API_URL, SEGURANCA_DA_API } from "./config";
+import { segurancaDaApi, urlDaApi } from "./config";
 import { cabecalhosDeAutenticacao, lerTokenDaApi } from "./credenciais";
 
 // Cliente HTTP do aplicativo. Todas as chamadas ao backend passam por aqui,
@@ -30,8 +30,11 @@ type Opcoes = {
 
 export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
     // Endereço HTTP fora da rede local: a requisição nem sai do aparelho.
-    if (!SEGURANCA_DA_API.permitida) {
-        throw new ErroDeApi(SEGURANCA_DA_API.motivo ?? "Endereço do servidor recusado.", null, false);
+    const seguranca = segurancaDaApi();
+    const base = urlDaApi();
+
+    if (!seguranca.permitida) {
+        throw new ErroDeApi(seguranca.motivo ?? "Endereço do servidor recusado.", null, false);
     }
 
     const metodo = opcoes.metodo ?? "GET";
@@ -52,7 +55,7 @@ export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promi
     let resposta: Response;
 
     try {
-        resposta = await fetch(API_URL + caminho, {
+        resposta = await fetch(base + caminho, {
             method: metodo,
             headers: cabecalhos,
             body: temCorpo ? JSON.stringify(opcoes.corpo) : undefined,
@@ -60,7 +63,7 @@ export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promi
         });
     } catch {
         throw new ErroDeApi(
-            `Não foi possível falar com o servidor em ${API_URL}. Verifique se ele está rodando (npm run server).`,
+            `Não foi possível falar com o servidor em ${base}. Verifique se ele está rodando (npm run server) e o endereço em Perfil > Servidor.`,
             null,
             true
         );

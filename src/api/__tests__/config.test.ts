@@ -27,21 +27,58 @@ describe("resolverUrlDaApi", () => {
     });
 });
 
-describe("API_URL", () => {
+describe("endereço em uso", () => {
     const original = process.env.EXPO_PUBLIC_API_URL;
 
     afterEach(() => {
         process.env.EXPO_PUBLIC_API_URL = original;
     });
 
-    test("é avaliada pela regra de segurança na carga do módulo", () => {
+    test("o padrão da build é avaliado pela regra de segurança", () => {
         process.env.EXPO_PUBLIC_API_URL = "http://servidor-publico.com";
 
         jest.isolateModules(() => {
-            const { API_URL, SEGURANCA_DA_API } = require("../config");
+            const { URL_PADRAO, urlDaApi, segurancaDaApi } = require("../config");
 
-            expect(API_URL).toBe("http://servidor-publico.com");
-            expect(SEGURANCA_DA_API.permitida).toBe(false);
+            expect(URL_PADRAO).toBe("http://servidor-publico.com");
+            expect(urlDaApi()).toBe("http://servidor-publico.com");
+            expect(segurancaDaApi().permitida).toBe(false);
         });
+    });
+
+    test("trocar o endereço refaz a checagem; null volta ao padrão", () => {
+        process.env.EXPO_PUBLIC_API_URL = "http://192.168.0.5:3333";
+
+        jest.isolateModules(() => {
+            const { urlDaApi, segurancaDaApi, usarUrlDaApi } = require("../config");
+
+            usarUrlDaApi("https://api.exemplo.com");
+            expect(urlDaApi()).toBe("https://api.exemplo.com");
+            expect(segurancaDaApi().segura).toBe(true);
+
+            usarUrlDaApi(null);
+            expect(urlDaApi()).toBe("http://192.168.0.5:3333");
+        });
+    });
+});
+
+describe("normalizarEnderecoDoServidor", () => {
+    const { normalizarEnderecoDoServidor } = require("../config");
+
+    test.each([
+        ["192.168.0.10", "http://192.168.0.10:3333"],
+        ["  http://10.0.0.2:4000/ ", "http://10.0.0.2:4000"],
+        ["https://api.exemplo.com", "https://api.exemplo.com"],
+        ["meu-pc.local", "http://meu-pc.local:3333"],
+    ])("%s vira %s", (digitado, esperado) => {
+        expect(normalizarEnderecoDoServidor(digitado)).toEqual({ ok: true, valor: esperado });
+    });
+
+    test("vazio e HTTP público são recusados com explicação", () => {
+        expect(normalizarEnderecoDoServidor(" ")).toEqual({
+            ok: false,
+            mensagem: "Digite o endereço do servidor, por exemplo 192.168.0.10.",
+        });
+        expect(normalizarEnderecoDoServidor("servidor-publico.com").ok).toBe(false);
     });
 });

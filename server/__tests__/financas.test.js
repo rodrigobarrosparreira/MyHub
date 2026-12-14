@@ -302,6 +302,56 @@ describe("finanças", () => {
         }
     });
 
+    test("contas fixas: cria, lista por dia, edita, valida e apaga", async () => {
+        const internet = await chamar("/api/financas/contas", {
+            metodo: "POST",
+            corpo: { nome: " Internet ", valor: 99.904, dia: 15, categoria: "Moradia" },
+        });
+        assert.equal(internet.status, 201);
+        assert.deepEqual(
+            { ...internet.corpo, id: undefined },
+            { id: undefined, nome: "Internet", valor: 99.9, dia: 15, categoria: "Moradia" }
+        );
+
+        await chamar("/api/financas/contas", { metodo: "POST", corpo: { nome: "Aluguel", valor: 1200, dia: 5, categoria: "Moradia" } });
+        assert.deepEqual((await chamar("/api/financas/contas")).corpo.map((c) => c.nome), ["Aluguel", "Internet"]);
+
+        const editada = await chamar(`/api/financas/contas/${internet.corpo.id}`, {
+            metodo: "PUT",
+            corpo: { nome: "Internet fibra", valor: 120, dia: 31, categoria: "Assinaturas" },
+        });
+        assert.equal(editada.status, 200);
+        assert.equal(editada.corpo.dia, 31);
+
+        const invalidas = [
+            {},
+            { nome: "X", valor: 0, dia: 1, categoria: "Moradia" },
+            { nome: "X", valor: "10", dia: 1, categoria: "Moradia" },
+            { nome: "X", valor: 10, dia: 32, categoria: "Moradia" },
+            { nome: "X", valor: 10, dia: 1.5, categoria: "Moradia" },
+            { nome: "X", valor: 10, dia: 1, categoria: "Inexistente" },
+        ];
+        for (const corpo of invalidas) {
+            assert.equal((await chamar("/api/financas/contas", { metodo: "POST", corpo })).status, 400, JSON.stringify(corpo));
+        }
+
+        assert.equal((await chamar("/api/financas/contas/nao-existe", { metodo: "PUT", corpo: { nome: "X", valor: 1, dia: 1, categoria: "Moradia" } })).status, 404);
+
+        // Excluir a categoria da conta move a conta para "Outros".
+        // (Os testes anteriores já chegaram ao limite de categorias; usa uma das padrão.)
+        const comEducacao = await chamar(`/api/financas/contas/${internet.corpo.id}`, {
+            metodo: "PUT",
+            corpo: { nome: "Internet fibra", valor: 120, dia: 31, categoria: "Educação" },
+        });
+        assert.equal(comEducacao.status, 200);
+        assert.equal((await chamar(`/api/financas/categorias/${encodeURIComponent("Educação")}`, { metodo: "DELETE" })).status, 200);
+        const depois = (await chamar("/api/financas/contas")).corpo.find((c) => c.id === internet.corpo.id);
+        assert.equal(depois.categoria, "Outros");
+
+        assert.equal((await chamar(`/api/financas/contas/${internet.corpo.id}`, { metodo: "DELETE" })).status, 204);
+        assert.equal((await chamar(`/api/financas/contas/${internet.corpo.id}`, { metodo: "DELETE" })).status, 404);
+    });
+
     test("o resumo da tela inicial traz os gastos do mês atual e a renda", async () => {
         const hoje = new Date();
         const dia = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-01`;

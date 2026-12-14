@@ -12,4 +12,6 @@ export type Exercicio = {
     registros: Registro[];
     /** Preenchido pelo backend; o cache local pode não ter. */
     criadoEm?: string;
+    /** Dias da semana do treino (0 = domingo ... 6 = sábado). Cache antigo pode não ter. */
+    diasDaSemana?: number[];
 };

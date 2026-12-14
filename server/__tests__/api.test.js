@@ -137,6 +137,27 @@ describe("fluxo de exercícios e registros", () => {
 
         const renomeado = await chamar(`/api/exercicios/${id}`, { metodo: "PUT", corpo: { nome: "Supino reto" } });
         assert.equal(renomeado.corpo.nome, "Supino reto");
+        assert.deepEqual(renomeado.corpo.diasDaSemana, []);
+
+        // Dias da semana do treino (0 = domingo).
+        const dias = await chamar(`/api/exercicios/${id}/dias`, { metodo: "PUT", corpo: { diasDaSemana: [5, 1, 3] } });
+        assert.equal(dias.status, 200);
+        assert.deepEqual(dias.corpo.diasDaSemana, [1, 3, 5]);
+        assert.deepEqual((await chamar("/api/exercicios")).corpo[0].diasDaSemana, [1, 3, 5]);
+
+        for (const diasDaSemana of [undefined, [7], [1, 1], [1.5], "1,3", [0, 1, 2, 3, 4, 5, 6, 0]]) {
+            const recusado = await chamar(`/api/exercicios/${id}/dias`, { metodo: "PUT", corpo: { diasDaSemana } });
+            assert.equal(recusado.status, 400, JSON.stringify(diasDaSemana));
+        }
+
+        assert.equal(
+            (await chamar("/api/exercicios/nao-existe/dias", { metodo: "PUT", corpo: { diasDaSemana: [] } })).status,
+            404
+        );
+        assert.deepEqual(
+            (await chamar(`/api/exercicios/${id}/dias`, { metodo: "PUT", corpo: { diasDaSemana: [] } })).corpo.diasDaSemana,
+            []
+        );
 
         const registro = await chamar(`/api/exercicios/${id}/registros`, {
             metodo: "POST",

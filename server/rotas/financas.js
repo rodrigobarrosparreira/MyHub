@@ -93,7 +93,66 @@ function lerRenda(corpo) {
     return { valorMensal: Math.round(valorMensal * 100) / 100, diaDoPagamento: dia };
 }
 
+function lerConta(corpo) {
+    const nome = textoObrigatorio(corpo.nome, "nome", 60);
+    const valor = corpo.valor;
+    const dia = corpo.dia;
+    const categoria = textoObrigatorio(corpo.categoria, "categoria", TAMANHO_DO_NOME);
+
+    if (typeof valor !== "number" || !Number.isFinite(valor) || valor <= 0 || valor > 10_000_000) {
+        throw new ErroHttp(400, 'O campo "valor" deve ser um valor em reais maior que zero.');
+    }
+
+    if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
+        throw new ErroHttp(400, 'O campo "dia" deve ser um número de 1 a 31.');
+    }
+
+    if (!repositorio.existeCategoria(categoria)) {
+        throw new ErroHttp(400, `A categoria "${categoria}" não existe.`);
+    }
+
+    return { nome, valor: Math.round(valor * 100) / 100, dia, categoria };
+}
+
 export const rotasDeFinancas = [
+    {
+        metodo: "GET",
+        padrao: /^\/api\/financas\/contas$/,
+        async acao(requisicao, resposta) {
+            responderJson(resposta, 200, repositorio.listarContas());
+        },
+    },
+    {
+        metodo: "POST",
+        padrao: /^\/api\/financas\/contas$/,
+        async acao(requisicao, resposta) {
+            responderJson(resposta, 201, repositorio.criarConta(lerConta(await lerCorpo(requisicao))));
+        },
+    },
+    {
+        metodo: "PUT",
+        padrao: /^\/api\/financas\/contas\/([^/]+)$/,
+        async acao(requisicao, resposta, [id]) {
+            const conta = repositorio.atualizarConta(id, lerConta(await lerCorpo(requisicao)));
+
+            if (conta === null) {
+                throw new ErroHttp(404, "Conta não encontrada.");
+            }
+
+            responderJson(resposta, 200, conta);
+        },
+    },
+    {
+        metodo: "DELETE",
+        padrao: /^\/api\/financas\/contas\/([^/]+)$/,
+        async acao(requisicao, resposta, [id]) {
+            if (!repositorio.removerConta(id)) {
+                throw new ErroHttp(404, "Conta não encontrada.");
+            }
+
+            responderSemConteudo(resposta);
+        },
+    },
     {
         metodo: "GET",
         padrao: /^\/api\/financas\/historico$/,

@@ -617,6 +617,47 @@ export function filtrarPorCategoria(transacoes: Transacao[], categoria: string |
     return categoria === null ? transacoes : transacoes.filter((t) => t.categoria === categoria);
 }
 
+/** Transações de um dia ("AAAA-MM-DD"), quando o calendário abre a tela num dia. */
+export function filtrarPorDia(transacoes: Transacao[], dia: string | null): Transacao[] {
+    return dia === null ? transacoes : transacoes.filter((t) => t.data === dia);
+}
+
+export type DadosDaConta = { nome: string; valor: number; dia: number; categoria: string };
+
+/** Confere o formulário de conta fixa antes de mandar ao servidor. */
+export function validarConta(
+    nome: string,
+    valorDigitado: string,
+    diaDigitado: string,
+    categoria: string | null
+): Resultado<DadosDaConta> {
+    const limpo = nome.trim().replace(/\s+/g, " ");
+    const valor = lerValor(valorDigitado);
+    const dia = Number(diaDigitado.trim());
+
+    if (limpo === "") {
+        return falha("Escreva o nome da conta (ex.: Aluguel).");
+    }
+
+    if (limpo.length > 60) {
+        return falha("O nome pode ter no máximo 60 caracteres.");
+    }
+
+    if (Number.isNaN(valor) || valor <= 0) {
+        return falha("Digite o valor em reais, por exemplo 120 ou 1.200,00.");
+    }
+
+    if (diaDigitado.trim() === "" || !Number.isInteger(dia) || dia < 1 || dia > 31) {
+        return falha("O dia do vencimento deve ser um número de 1 a 31.");
+    }
+
+    if (categoria === null) {
+        return falha("Escolha uma categoria.");
+    }
+
+    return sucesso({ nome: limpo, valor: arredondar(valor), dia, categoria });
+}
+
 /** "Você já gastou 45% da sua renda" e variações. */
 export function descreverUsoDaRenda(fracao: number | null): string {
     if (fracao === null) {

@@ -135,4 +135,28 @@ describe("<Exercise />", () => {
         });
         expect(alerta).toHaveBeenCalledWith("Não foi possível apagar", "não apagou");
     });
+
+    test("marca os dias do treino; erro do servidor desfaz", async () => {
+        await AsyncStorage.setItem("exercicios", JSON.stringify([exercicio]));
+        apiMock.obterExercicio.mockResolvedValue({ ...exercicio, diasDaSemana: [3] });
+        apiMock.definirDiasDaSemana.mockResolvedValueOnce({ ...exercicio, diasDaSemana: [1, 3] });
+
+        await renderizar();
+        await screen.findByText(/42.5 kg · 3x8/);
+
+        expect(screen.getByLabelText("Quarta").props.accessibilityState).toMatchObject({ checked: true });
+
+        await fireEvent.press(screen.getByLabelText("Segunda"));
+        expect(apiMock.definirDiasDaSemana).toHaveBeenCalledWith("1", [1, 3]);
+        await waitFor(async () =>
+            expect(JSON.parse((await AsyncStorage.getItem("exercicios")) ?? "[]")[0].diasDaSemana).toEqual([1, 3])
+        );
+
+        apiMock.definirDiasDaSemana.mockRejectedValueOnce(new ErroDeApi("Erro 500", 500, false));
+        await fireEvent.press(screen.getByLabelText("Quarta"));
+
+        expect(apiMock.definirDiasDaSemana).toHaveBeenLastCalledWith("1", [1]);
+        await waitFor(() => expect(alerta).toHaveBeenCalledWith("Não foi possível salvar os dias", "Erro 500"));
+        expect(screen.getByLabelText("Quarta").props.accessibilityState).toMatchObject({ checked: true });
+    });
 });

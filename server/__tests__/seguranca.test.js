@@ -89,6 +89,8 @@ describe("lerConfiguracao", () => {
             token: null,
             tls: null,
             origemCors: "*",
+            contaDoFirebase: null,
+            horaDosAvisos: 8,
         });
     });
 

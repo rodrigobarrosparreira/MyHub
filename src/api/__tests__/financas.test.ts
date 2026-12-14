@@ -1,6 +1,10 @@
 import { requisitar } from "../http";
 import {
     apagarMes,
+    atualizarConta,
+    criarConta,
+    listarContas,
+    removerConta,
     buscarHistorico,
     criarCategoria,
     listarCategorias,
@@ -33,6 +37,23 @@ function transacao(i: number): TransacaoImportada {
 }
 
 describe("api de finanças", () => {
+    test("contas fixas: método e caminho", async () => {
+        requisitarMock.mockResolvedValue(undefined);
+        const dados = { nome: "Aluguel", valor: 1200, dia: 5, categoria: "Moradia" };
+
+        await listarContas();
+        await criarConta(dados);
+        await atualizarConta("a/b", dados);
+        await removerConta("c1");
+
+        expect(requisitarMock.mock.calls).toEqual([
+            ["/api/financas/contas"],
+            ["/api/financas/contas", { metodo: "POST", corpo: dados }],
+            ["/api/financas/contas/a%2Fb", { metodo: "PUT", corpo: dados }],
+            ["/api/financas/contas/c1", { metodo: "DELETE" }],
+        ]);
+    });
+
     test("importação grande vai em partes de 200 e soma o resultado", async () => {
         requisitarMock
             .mockResolvedValueOnce({ importadas: 150, repetidas: 50 })

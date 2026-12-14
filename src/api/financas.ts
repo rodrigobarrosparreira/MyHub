@@ -1,4 +1,4 @@
-import { Categoria, Renda, ResultadoDaImportacao, Transacao, TransacaoImportada } from "../types/financas";
+import { Categoria, MesDoHistorico, Renda, ResultadoDaImportacao, Transacao, TransacaoImportada } from "../types/financas";
 import { requisitar } from "./http";
 
 // Chamadas do módulo de Finanças no backend.
@@ -70,4 +70,11 @@ export function criarCategoria(nome: string): Promise<Categoria> {
 /** Exclui a categoria; as transações dela vão para "Outros". */
 export function removerCategoria(nome: string): Promise<{ movidas: number }> {
     return requisitar(`/api/financas/categorias/${encodeURIComponent(nome)}`, { metodo: "DELETE" });
+}
+
+/** Totais dos `meses` meses que terminam em `ate` ("AAAA-MM"), do mais antigo ao mais recente. */
+export function buscarHistorico(ate: string, meses = 6): Promise<MesDoHistorico[]> {
+    return requisitar<MesDoHistorico[]>(
+        `/api/financas/historico?ate=${encodeURIComponent(ate)}&meses=${meses}`
+    );
 }

@@ -58,9 +58,11 @@ async function apertarNoAlerta(texto: string) {
     });
 }
 
-async function renderizar() {
+const navegacao = { navigate: jest.fn() };
+
+async function renderizar(params?: { mes?: string; categoria?: string }) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await render(<Finances navigation={{} as any} route={{ key: "f", name: "Finances" } as any} />);
+    await render(<Finances navigation={navegacao as any} route={{ key: "f", name: "Finances", params } as any} />);
 }
 
 beforeEach(() => {
@@ -429,5 +431,48 @@ describe("<Finances />", () => {
 
         expect(await screen.findByText(/2 transações foram para Outros/)).toBeOnTheScreen();
         expect(screen.queryByText("Ver todas")).toBeNull();
+    });
+
+    test("abre a comparação no mês que está na tela", async () => {
+        await renderizar();
+        await screen.findByText("Padaria do Bairro");
+
+        await fireEvent.press(screen.getByLabelText("Mês anterior"));
+        await fireEvent.press(screen.getByText("Comparar com outros meses"));
+
+        const mesAnterior = mesDe(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1));
+        expect(navegacao.navigate).toHaveBeenCalledWith("FinanceHistory", { mes: mesAnterior });
+    });
+
+    test("chega da comparação já no mês e na categoria pedidos", async () => {
+        const loja: Transacao = { ...padaria, id: "t4", identificador: "id-4", descricao: "Loja X", valor: -20, categoria: "Outros" };
+        apiMock.listarTransacoes.mockResolvedValue([padaria, loja]);
+
+        await renderizar({ mes: "2026-10", categoria: "Outros" });
+
+        expect(await screen.findByText("Loja X")).toBeOnTheScreen();
+        expect(apiMock.listarTransacoes).toHaveBeenCalledWith("2026-10");
+        expect(screen.getByText("Outubro de 2026")).toBeOnTheScreen();
+        expect(screen.queryByText("Padaria do Bairro")).toBeNull();
+    });
+
+    test("parâmetros novos com a tela aberta trocam mês e filtro", async () => {
+        const loja: Transacao = { ...padaria, id: "t4", identificador: "id-4", descricao: "Loja X", valor: -20, categoria: "Outros" };
+        apiMock.listarTransacoes.mockResolvedValue([padaria, loja]);
+
+        const tela = await render(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            <Finances navigation={navegacao as any} route={{ key: "f", name: "Finances" } as any} />
+        );
+        await screen.findByText("Loja X");
+
+        await tela.rerender(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            <Finances navigation={navegacao as any} route={{ key: "f", name: "Finances", params: { mes: "2026-09", categoria: "Outros" } } as any} />
+        );
+
+        await waitFor(() => expect(apiMock.listarTransacoes).toHaveBeenLastCalledWith("2026-09"));
+        expect(await screen.findByText("Ver todas")).toBeOnTheScreen();
+        expect(screen.queryByText("Padaria do Bairro")).toBeNull();
     });
 });

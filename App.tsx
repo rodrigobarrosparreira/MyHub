@@ -12,6 +12,7 @@ import Reminders from './src/screens/Reminders';
 import Holidays from './src/screens/Holidays';
 import Profile from './src/screens/Profile';
 import Finances from './src/screens/Finances';
+import FinanceHistory from './src/screens/FinanceHistory';
 
 import RadialMenu, { RadialMenuItem } from './src/components/RadialMenu';
 import Avatar from './src/components/Avatar';
@@ -47,6 +48,11 @@ export default function App() {
             />
             <Stack.Screen name="Profile" component={Profile} options={{ title: 'Perfil' }} />
             <Stack.Screen name="Finances" component={Finances} options={{ title: 'Finanças' }} />
+            <Stack.Screen
+              name="FinanceHistory"
+              component={FinanceHistory}
+              options={{ title: 'Comparar meses' }}
+            />
             <Stack.Screen
               name="Exercise"
               component={Exercise}

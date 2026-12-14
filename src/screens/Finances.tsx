@@ -57,8 +57,8 @@ const RENDA_VAZIA: Renda = { valorMensal: 0, diaDoPagamento: null };
 // rápido e com menos erro (Lei de Fitts).
 const ALVO_MINIMO = 48;
 
-export default function Finances(_props: Props) {
-    const [mes, setMes] = useState(() => mesDe());
+export default function Finances({ navigation, route }: Props) {
+    const [mes, setMes] = useState(() => route.params?.mes ?? mesDe());
     const [transacoes, setTransacoes] = useState<Transacao[]>([]);
     const [renda, setRenda] = useState<Renda>(RENDA_VAZIA);
 
@@ -76,7 +76,24 @@ export default function Finances(_props: Props) {
     const [novaNoModal, setNovaNoModal] = useState<string | null>(null);
 
     const [selecionada, setSelecionada] = useState<Transacao | null>(null);
-    const [filtro, setFiltro] = useState<string | null>(null);
+    const [filtro, setFiltro] = useState<string | null>(route.params?.categoria ?? null);
+
+    // A tela de comparação volta para cá pedindo um mês e uma categoria. Os
+    // parâmetros novos são aplicados durante a renderização (padrão do React
+    // para "estado que depende de prop"), sem um efeito extra.
+    const [pedidoAplicado, setPedidoAplicado] = useState(route.params);
+
+    if (route.params !== pedidoAplicado) {
+        setPedidoAplicado(route.params);
+
+        if (route.params?.mes !== undefined) {
+            setMes(route.params.mes);
+        }
+
+        if (route.params?.categoria !== undefined) {
+            setFiltro(route.params.categoria);
+        }
+    }
     const lista = useRef<FlatList<Transacao>>(null);
     const [lembrar, setLembrar] = useState(true);
 
@@ -427,6 +444,15 @@ export default function Finances(_props: Props) {
                     </Pressable>
                 )}
             </View>
+
+            <Pressable
+                style={styles.botaoContorno}
+                onPress={() => navigation.navigate("FinanceHistory", { mes })}
+                accessibilityRole="button"
+            >
+                <Ionicons name="bar-chart-outline" size={20} color="#0F172A" />
+                <Text style={styles.botaoContornoTexto}>Comparar com outros meses</Text>
+            </Pressable>
 
             {resumo.porCategoria.length > 0 && (
                 <View style={styles.cartao}>

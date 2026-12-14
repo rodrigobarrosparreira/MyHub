@@ -22,6 +22,7 @@ src/api/financas.ts                  NOVO  chamadas ao backend (importação em 
 src/device/arquivos.ts               NOVO  seletor de arquivo (expo-document-picker)
 src/screens/Finances.tsx             NOVO  tela de Finanças
 src/components/GerenciarCategorias.tsx NOVO  folha para criar e excluir categorias
+src/screens/FinanceHistory.tsx       NOVO  comparação entre meses
 src/screens/Home.tsx                 cartão "Finanças do mês"
 App.tsx                              rota Finances e item "Finanças" no menu
 server/db.js                         tabelas transacoes, regras_de_categoria, categorias, configuracoes
@@ -146,6 +147,50 @@ Regras:
 - As categorias padrão são criadas só na primeira execução. Uma categoria padrão
   excluída não volta quando o servidor reinicia.
 
+## Comparar meses
+
+A tela **Comparar meses** abre pelo botão "Comparar com outros meses" da tela
+de Finanças. Ela mostra:
+
+- o total gasto no mês escolhido e uma frase como "R$ 225,00 acima da média dos
+  2 meses anteriores", com ícone de seta, além da cor;
+- um gráfico de barras dos últimos 6 meses. Todas as barras são azuis, e o mês
+  escolhido aparece no tom escuro, com o valor escrito em cima. Uma linha cinza
+  marca a média dos outros meses. Tocar numa barra mostra o valor daquele mês;
+- acima do gráfico, uma fileira de botões ("Todas", "Alimentação",
+  "Transporte"...) escolhe o que o gráfico mostra: o total ou **uma categoria mês
+  a mês**. Com uma categoria escolhida aparecem:
+  - quanto ela pesou no total: "Transporte foi 40% dos gastos de novembro (nos
+    outros meses, 15%)". É isso que separa "gastei mais com tudo" de "gastei
+    muito com transporte em relação ao resto";
+  - o botão "Ver transações de Transporte em novembro", que volta para Finanças
+    já filtrada;
+- logo abaixo do gráfico, uma tabela mês a mês com os mesmos números em texto: o
+  valor, a fatia do mês (com categoria escolhida) e se o mês ficou acima,
+  abaixo ou na média dos outros. Ela também serve de versão acessível do gráfico;
+- a comparação por categoria: gasto do mês, média, diferença em reais e em %, e
+  a situação ("acima da média", "abaixo da média", "na média", "não tinha antes").
+  Tocar numa categoria leva essa categoria para o gráfico.
+
+Regras da comparação (`compararMeses` em `src/dominio/financas.ts`):
+
+- **A média usa só os meses que têm dados.** Um mês que a pessoa não importou
+  aparece no gráfico com "—" e não entra na média. Sem isso, um mês vazio
+  puxaria a média para baixo e tudo pareceria "acima da média".
+- **Fora da média = pelo menos 10% e pelo menos R$ 10,00 de diferença.** As
+  duas condições juntas evitam alarme por centavos: um cafezinho de R$ 8 a mais
+  é 40%, mas não importa.
+- Sem nenhum mês anterior com dados, a tela pede para importar os meses
+  anteriores em vez de comparar com zero.
+- No gráfico e na tabela (`serieMensal`), cada mês é comparado com a média dos
+  **outros** meses com dados da janela. Assim dá para achar qual mês fugiu do
+  normal, e não só o mês escolhido.
+
+O gráfico segue as boas práticas de visualização: uma só cor para magnitude,
+o destaque por tom e não por outra cor, rótulo só no valor que importa, a linha
+de média discreta, e a situação de cada categoria com ícone e texto, nunca só
+com cor (pensando em daltonismo).
+
 ## API
 
 | Método | Caminho | O que faz |
@@ -159,6 +204,7 @@ Regras:
 | GET | `/api/financas/categorias` | `[{ nome, fixa }]` |
 | POST | `/api/financas/categorias` | `{ nome }` → 201; 409 se já existe parecida |
 | DELETE | `/api/financas/categorias/{nome}` | → `{ movidas }`; 400 se for fixa |
+| GET | `/api/financas/historico?ate=AAAA-MM&meses=6` | totais por mês e categoria (2 a 24 meses), com `temDados` |
 
 O `/api/resumo` ganhou `financas: { gastosDoMes, rendaMensal }` para o cartão
 da tela Início.
@@ -191,8 +237,9 @@ A tela nova já segue o retorno da apresentação anterior:
 | `src/dominio/__tests__/financas.test.ts` | CSV, valores, datas, formatos, descrições do extrato, categorias, importação, resumo, renda, meses, moeda (49 testes) |
 | `src/api/__tests__/financas.test.ts` | envio em partes e caminhos com mês/id codificados |
 | `src/device/__tests__/arquivos*.test.ts` | seletor de arquivo: ok, cancelado, grande demais, erro, módulo ausente |
+| `src/screens/__tests__/FinanceHistory.test.tsx` | comparação: total x média, gráfico (toque nas barras, mês sem dados), categoria mês a mês com fatia do total, troca de mês, erro |
 | `src/screens/__tests__/Finances.test.tsx` | tela inteira: resumo, meses, filtro por categoria, importação, renda, troca/criação/exclusão de categoria, erros |
 | `server/__tests__/financas.test.js` | rotas: renda, importação com repetidas, validação, regras de categoria, criação/exclusão de categorias, exclusão, resumo |
 
-Resultado: **app 281 testes (93,9 % das linhas)** e **backend 45 testes (98,5 %
+Resultado: **app 301 testes (94,4 % das linhas)** e **backend 46 testes (98,4 %
 das linhas)**. Lint e `tsc --noEmit` sem erros.

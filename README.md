@@ -93,8 +93,8 @@ npm run quality          # tudo acima, em sequência
 
 | Suíte | Testes | Cobertura de linhas |
 |---|---|---|
-| App (`src/**/__tests__`) | 281 (unidade, componentes, telas, estado global) | 93,9 % |
-| Backend (`server/__tests__`) | 45 (unidade + integração HTTP com SQLite em memória) | 98,5 % |
+| App (`src/**/__tests__`) | 301 (unidade, componentes, telas, estado global) | 94,4 % |
+| Backend (`server/__tests__`) | 46 (unidade + integração HTTP com SQLite em memória) | 98,4 % |
 
 Os testes não precisam de internet, servidor ou celular: `fetch`, AsyncStorage,
 câmera, notificações e banco são simulados. Resultados completos em
@@ -125,6 +125,7 @@ câmera, notificações e banco são simulados. Resultados completos em
 | Feriados | `src/screens/Holidays.tsx` | Feriados nacionais vindos da BrasilAPI, com atalho para virar lembrete |
 | Perfil | `src/screens/Profile.tsx` | Nome e foto do usuário, tirada na câmera ou escolhida na galeria |
 | Finanças | `src/screens/Finances.tsx` | Renda mensal, importação do CSV do Nubank (fatura e extrato), gastos do mês por categoria, categorias próprias |
+| Comparar meses | `src/screens/FinanceHistory.tsx` | Gastos dos últimos 6 meses (total ou por categoria), média, peso de cada categoria no mês |
 
 A navegação é feita por um menu circular acionado no canto inferior da tela,
 posicionado para ficar ao alcance do polegar.
@@ -152,6 +153,7 @@ exigem o cabeçalho `Authorization: Bearer <token>` (sem ele: 401).
 | GET PUT | `/api/financas/renda` |
 | GET POST | `/api/financas/categorias` |
 | DELETE | `/api/financas/categorias/{nome}` |
+| GET | `/api/financas/historico?ate=AAAA-MM&meses=6` |
 
 Erros são devolvidos como `{ "erro": "mensagem" }`. Detalhes em
 [docs/etapa-05.md](docs/etapa-05.md).

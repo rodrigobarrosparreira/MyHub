@@ -260,6 +260,48 @@ describe("finanças", () => {
         assert.equal((await chamar("/api/financas/categorias")).corpo.length, 40);
     });
 
+    test("histórico mensal: totais por mês e categoria, meses vazios marcados", async () => {
+        await chamar("/api/financas/importacoes", {
+            metodo: "POST",
+            corpo: {
+                transacoes: [
+                    transacao({ identificador: "h1", data: "2025-01-10", valor: -100, categoria: "Alimentação" }),
+                    transacao({ identificador: "h2", data: "2025-01-20", valor: -50.5, categoria: "Transporte" }),
+                    transacao({ identificador: "h3", data: "2025-01-25", valor: 10, categoria: "Alimentação" }),
+                    transacao({ identificador: "h4", data: "2025-01-05", valor: 3000, tipo: "entrada", categoria: "Receitas" }),
+                    transacao({ identificador: "h5", data: "2025-01-15", valor: -900, tipo: "interno", categoria: "Movimentação interna" }),
+                    transacao({ identificador: "h6", data: "2025-03-02", valor: -200, categoria: "Alimentação" }),
+                    transacao({ identificador: "h7", data: "2025-04-01", valor: -999, categoria: "Lazer" }),
+                ],
+            },
+        });
+
+        const resposta = await chamar("/api/financas/historico?ate=2025-03&meses=3");
+        assert.equal(resposta.status, 200);
+        assert.deepEqual(resposta.corpo, [
+            {
+                mes: "2025-01",
+                temDados: true,
+                gastos: 140.5,
+                entradas: 3000,
+                categorias: [
+                    { categoria: "Alimentação", total: 90 },
+                    { categoria: "Transporte", total: 50.5 },
+                ],
+            },
+            { mes: "2025-02", temDados: false, gastos: 0, entradas: 0, categorias: [] },
+            { mes: "2025-03", temDados: true, gastos: 200, entradas: 0, categorias: [{ categoria: "Alimentação", total: 200 }] },
+        ]);
+
+        // Virada de ano e quantidade padrão (6).
+        const padrao = (await chamar("/api/financas/historico?ate=2025-02")).corpo;
+        assert.deepEqual(padrao.map((m) => m.mes), ["2024-09", "2024-10", "2024-11", "2024-12", "2025-01", "2025-02"]);
+
+        for (const consulta of ["", "?ate=2025-13", "?ate=2025-03&meses=1", "?ate=2025-03&meses=25", "?ate=2025-03&meses=x"]) {
+            assert.equal((await chamar(`/api/financas/historico${consulta}`)).status, 400, consulta);
+        }
+    });
+
     test("o resumo da tela inicial traz os gastos do mês atual e a renda", async () => {
         const hoje = new Date();
         const dia = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-01`;

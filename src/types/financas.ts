@@ -49,3 +49,14 @@ export type Categoria = {
     /** true = usada pelo app (Outros, Receitas...) e não pode ser excluída. */
     fixa: boolean;
 };
+
+/** Totais de um mês, como o servidor devolve em /api/financas/historico. */
+export type MesDoHistorico = {
+    /** "AAAA-MM". */
+    mes: string;
+    /** false = nenhuma transação importada nesse mês (não é o mesmo que "não gastou"). */
+    temDados: boolean;
+    gastos: number;
+    entradas: number;
+    categorias: { categoria: string; total: number }[];
+};

@@ -96,6 +96,21 @@ function lerRenda(corpo) {
 export const rotasDeFinancas = [
     {
         metodo: "GET",
+        padrao: /^\/api\/financas\/historico$/,
+        async acao(requisicao, resposta) {
+            const parametros = new URL(requisicao.url, "http://localhost").searchParams;
+            const ate = validarMes(parametros.get("ate"));
+            const quantidade = parametros.get("meses") === null ? 6 : Number(parametros.get("meses"));
+
+            if (!Number.isInteger(quantidade) || quantidade < 2 || quantidade > 24) {
+                throw new ErroHttp(400, 'O parâmetro "meses" deve ser um número de 2 a 24.');
+            }
+
+            responderJson(resposta, 200, repositorio.historicoMensal(ate, quantidade));
+        },
+    },
+    {
+        metodo: "GET",
         padrao: /^\/api\/financas\/categorias$/,
         async acao(requisicao, resposta) {
             responderJson(resposta, 200, repositorio.listarCategorias());

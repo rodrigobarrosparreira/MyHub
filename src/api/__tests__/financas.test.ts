@@ -1,6 +1,7 @@
 import { requisitar } from "../http";
 import {
     apagarMes,
+    buscarHistorico,
     criarCategoria,
     listarCategorias,
     removerCategoria,
@@ -59,6 +60,8 @@ describe("api de finanças", () => {
         await listarCategorias();
         await criarCategoria("Pets");
         await removerCategoria("Casa/Jardim");
+        await buscarHistorico("2026-11");
+        await buscarHistorico("2026-11", 12);
 
         expect(requisitarMock.mock.calls).toEqual([
             ["/api/financas/transacoes?mes=2026-11"],
@@ -70,6 +73,8 @@ describe("api de finanças", () => {
             ["/api/financas/categorias"],
             ["/api/financas/categorias", { metodo: "POST", corpo: { nome: "Pets" } }],
             ["/api/financas/categorias/Casa%2FJardim", { metodo: "DELETE" }],
+            ["/api/financas/historico?ate=2026-11&meses=6"],
+            ["/api/financas/historico?ate=2026-11&meses=12"],
         ]);
     });
 });

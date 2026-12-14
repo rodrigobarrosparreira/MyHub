@@ -1,5 +1,11 @@
 import {
     categorizar,
+    categoriasDoHistorico,
+    descreverFatia,
+    serieMensal,
+    compararMeses,
+    descreverComparacao,
+    descreverDiferenca,
     chaveDaDescricao,
     descreverImportacao,
     descreverUsoDaRenda,
@@ -19,7 +25,7 @@ import {
     validarNomeDaCategoria,
     validarRenda,
 } from "../financas";
-import { Transacao } from "../../types/financas";
+import { MesDoHistorico, Transacao } from "../../types/financas";
 
 // Arquivos de exemplo com dados INVENTADOS, no mesmo formato que o Nubank
 // exporta. Nunca use um extrato real nos testes: ele iria para o repositório.
@@ -378,5 +384,146 @@ describe("validarNomeDaCategoria", () => {
         const resultado = validarNomeDaCategoria(nome, existentes);
 
         expect(!resultado.ok && resultado.mensagem).toContain(mensagem);
+    });
+});
+
+describe("compararMeses", () => {
+    function mes(nome: string, categorias: Record<string, number>, temDados = true): MesDoHistorico {
+        const lista = Object.entries(categorias).map(([categoria, total]) => ({ categoria, total }));
+
+        return {
+            mes: nome,
+            temDados,
+            gastos: lista.reduce((soma, c) => soma + c.total, 0),
+            entradas: 0,
+            categorias: lista,
+        };
+    }
+
+    const historico = [
+        mes("2026-08", { Alimentação: 400, Transporte: 100, Lazer: 60 }),
+        mes("2026-09", {}, false), // não importado: não entra na média
+        mes("2026-10", { Alimentação: 600, Transporte: 100, Lazer: 40 }),
+        mes("2026-11", { Alimentação: 700, Transporte: 95, Pets: 80 }),
+    ];
+
+    test("compara cada categoria com a média dos meses que têm dados", () => {
+        const comparacao = compararMeses(historico, "2026-11");
+
+        expect(comparacao.mesesNaMedia).toBe(2);
+        expect(comparacao.mediaDosGastos).toBe(650);
+        expect(comparacao.gastos).toBe(875);
+        expect(comparacao.diferenca).toBe(225);
+        expect(comparacao.situacao).toBe("acima");
+
+        expect(comparacao.categorias).toEqual([
+            { categoria: "Alimentação", atual: 700, media: 500, diferenca: 200, fracao: 0.4, situacao: "acima" },
+            { categoria: "Pets", atual: 80, media: 0, diferenca: 80, fracao: null, situacao: "nova" },
+            // R$ 5 a menos (5%): dentro da média.
+            { categoria: "Transporte", atual: 95, media: 100, diferenca: -5, fracao: -0.05, situacao: "na-media" },
+            { categoria: "Lazer", atual: 0, media: 50, diferenca: -50, fracao: -1, situacao: "abaixo" },
+        ]);
+    });
+
+    test("diferença pequena em reais não conta como fora da média", () => {
+        const pequeno = compararMeses([mes("2026-10", { Café: 20 }), mes("2026-11", { Café: 28 })], "2026-11");
+
+        // 40% a mais, mas só R$ 8: abaixo do limite de R$ 10.
+        expect(pequeno.categorias[0].situacao).toBe("na-media");
+    });
+
+    test("sem meses anteriores com dados não há comparação", () => {
+        const comparacao = compararMeses([mes("2026-10", {}, false), mes("2026-11", { Lazer: 10 })], "2026-11");
+
+        expect(comparacao).toMatchObject({ mesesNaMedia: 0, mediaDosGastos: null, situacao: null, categorias: [] });
+        expect(descreverComparacao(comparacao)).toContain("Importe os meses anteriores");
+    });
+
+    test("mês escolhido sem dados conta como zero", () => {
+        const comparacao = compararMeses([mes("2026-10", { Lazer: 100 })], "2026-11");
+
+        expect(comparacao.gastos).toBe(0);
+        expect(comparacao.situacao).toBe("abaixo");
+    });
+
+    test("frases de resumo", () => {
+        expect(descreverComparacao(compararMeses(historico, "2026-11"))).toBe(
+            "R$ 225,00 acima da média dos 2 meses anteriores."
+        );
+        expect(descreverComparacao(compararMeses([mes("2026-10", { A: 100 }), mes("2026-11", { A: 50 })], "2026-11"))).toBe(
+            "R$ 50,00 abaixo do mês anterior."
+        );
+        expect(descreverComparacao(compararMeses([mes("2026-10", { A: 100 }), mes("2026-11", { A: 102 })], "2026-11"))).toBe(
+            "Parecido com o mês anterior (R$ 100,00)."
+        );
+        expect(descreverComparacao(compararMeses([mes("2026-10", {}), mes("2026-11", { A: 50 })], "2026-11"))).toBe(
+            "Não havia gastos no mês anterior."
+        );
+
+        const tresMeses = [mes("2026-08", { A: 100 }), mes("2026-09", { A: 100 }), mes("2026-10", { A: 100 }), mes("2026-11", { A: 105 })];
+        expect(descreverComparacao(compararMeses(tresMeses, "2026-11"))).toBe(
+            "Dentro da média dos 3 meses anteriores (R$ 100,00)."
+        );
+        const semGastoAntes = [mes("2026-09", {}), mes("2026-10", {}), mes("2026-11", { A: 50 })];
+        expect(descreverComparacao(compararMeses(semGastoAntes, "2026-11"))).toBe("Não havia gastos nos meses anteriores.");
+    });
+
+    test("descreve a diferença com sinal e porcentagem", () => {
+        expect(descreverDiferenca(120, 0.35)).toBe("+R$ 120,00 (+35%)");
+        expect(descreverDiferenca(-40, -0.2)).toBe("-R$ 40,00 (-20%)");
+        expect(descreverDiferenca(80, null)).toBe("+R$ 80,00");
+        expect(descreverDiferenca(0, 0)).toBe("R$ 0,00 (0%)");
+    });
+});
+
+describe("serieMensal", () => {
+    function mes(nome: string, categorias: Record<string, number>, temDados = true): MesDoHistorico {
+        const lista = Object.entries(categorias).map(([categoria, total]) => ({ categoria, total }));
+
+        return { mes: nome, temDados, gastos: lista.reduce((s, c) => s + c.total, 0), entradas: 0, categorias: lista };
+    }
+
+    const historico = [
+        mes("2026-08", { Transporte: 100, Alimentação: 900 }),
+        mes("2026-09", {}, false),
+        mes("2026-10", { Transporte: 100, Alimentação: 400 }),
+        mes("2026-11", { Transporte: 400, Alimentação: 600 }),
+    ];
+
+    test("valores, fatia do mês e situação de cada mês contra os outros", () => {
+        const serie = serieMensal(historico, "Transporte", "2026-11");
+
+        expect(serie.media).toBe(100);
+        expect(serie.fatiaMedia).toBeCloseTo((0.1 + 0.2) / 2);
+        expect(serie.pontos).toEqual([
+            { mes: "2026-08", temDados: true, valor: 100, fatia: 0.1, situacao: "abaixo" },
+            { mes: "2026-09", temDados: false, valor: 0, fatia: null, situacao: null },
+            { mes: "2026-10", temDados: true, valor: 100, fatia: 0.2, situacao: "abaixo" },
+            { mes: "2026-11", temDados: true, valor: 400, fatia: 0.4, situacao: "acima" },
+        ]);
+        expect(descreverFatia(serie, "2026-11")).toBe("Transporte foi 40% dos gastos de novembro (nos outros meses, 15%).");
+    });
+
+    test("sem categoria usa o total e não tem fatia", () => {
+        const serie = serieMensal(historico, null, "2026-11");
+
+        expect(serie.pontos.map((p) => p.valor)).toEqual([1000, 0, 500, 1000]);
+        expect(serie.media).toBe(750);
+        expect(serie.fatiaMedia).toBeNull();
+        expect(descreverFatia(serie, "2026-11")).toBeNull();
+    });
+
+    test("um mês só: sem base para comparar", () => {
+        const serie = serieMensal([mes("2026-11", { Lazer: 50 })], "Lazer", "2026-11");
+
+        expect(serie.media).toBeNull();
+        expect(serie.pontos[0].situacao).toBeNull();
+        expect(descreverFatia(serie, "2026-11")).toBe("Lazer foi 100% dos gastos de novembro.");
+        expect(descreverFatia(serie, "2026-10")).toBeNull();
+    });
+
+    test("categorias do período, da maior para a menor", () => {
+        expect(categoriasDoHistorico(historico)).toEqual(["Alimentação", "Transporte"]);
+        expect(categoriasDoHistorico([mes("2026-11", { Estorno: -5 })])).toEqual([]);
     });
 });

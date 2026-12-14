@@ -286,3 +286,62 @@ export function removerCategoria(nome) {
 
     return movidas;
 }
+
+// ---------------------------------------------------------------- histórico
+
+function somarMesesNoServidor(mes, quantidade) {
+    const [ano, numero] = mes.split("-").map(Number);
+    const total = ano * 12 + (numero - 1) + quantidade;
+
+    return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Totais de cada um dos `quantidade` meses que terminam em `ate` ("AAAA-MM"),
+ * do mais antigo para o mais recente. Meses sem nenhuma transação também vêm,
+ * com `temDados: false`, para o app não confundir "não importei" com "não gastei".
+ */
+export function historicoMensal(ate, quantidade) {
+    const meses = Array.from({ length: quantidade }, (_, i) => somarMesesNoServidor(ate, i - quantidade + 1));
+    const porMes = new Map(
+        meses.map((mes) => [mes, { mes, temDados: false, gastos: 0, entradas: 0, categorias: new Map() }])
+    );
+
+    const linhas = banco
+        .prepare(
+            `SELECT substr(data, 1, 7) AS mes, tipo, categoria, SUM(valor) AS total
+             FROM transacoes
+             WHERE data >= ? AND data < ?
+             GROUP BY mes, tipo, categoria`
+        )
+        .all(`${meses[0]}-01`, `${somarMesesNoServidor(ate, 1)}-01`);
+
+    for (const linha of linhas) {
+        const mes = porMes.get(linha.mes);
+
+        if (mes === undefined) {
+            continue;
+        }
+
+        mes.temDados = true;
+
+        if (linha.tipo === "entrada") {
+            mes.entradas += linha.total;
+        } else if (linha.tipo === "gasto") {
+            mes.gastos -= linha.total;
+            mes.categorias.set(linha.categoria, (mes.categorias.get(linha.categoria) ?? 0) - linha.total);
+        }
+    }
+
+    const centavos = (valor) => Math.round(valor * 100) / 100 || 0;
+
+    return [...porMes.values()].map((mes) => ({
+        mes: mes.mes,
+        temDados: mes.temDados,
+        gastos: centavos(mes.gastos),
+        entradas: centavos(mes.entradas),
+        categorias: [...mes.categorias.entries()]
+            .map(([categoria, total]) => ({ categoria, total: centavos(total) }))
+            .sort((a, b) => b.total - a.total),
+    }));
+}

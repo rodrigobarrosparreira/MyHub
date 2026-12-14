@@ -1,4 +1,4 @@
-import { Origem, Renda, TipoDeTransacao, Transacao, TransacaoImportada } from "../types/financas";
+import { MesDoHistorico, Origem, Renda, TipoDeTransacao, Transacao, TransacaoImportada } from "../types/financas";
 import { Resultado, falha, sucesso } from "./resultado";
 
 // Regras do módulo de Finanças: leitura dos CSVs do Nubank, categorização
@@ -717,4 +717,269 @@ export function formatarMoeda(valor: number): string {
     const decimal = String(centavos % 100).padStart(2, "0");
 
     return `${valor < 0 && centavos > 0 ? "-" : ""}R$ ${inteiro},${decimal}`;
+}
+
+// ---------------------------------------------------------------- comparação entre meses
+
+/**
+ * Diferença mínima para dizer que um gasto saiu da média: 10% E R$ 10,00.
+ * As duas condições juntas evitam alarme por centavos (R$ 2 a mais num gasto
+ * de R$ 10 é 20%, mas não importa) e por variação pequena em gasto grande.
+ */
+export const LIMIAR_DA_MEDIA = { fracao: 0.1, reais: 10 };
+
+export type SituacaoNaMedia = "acima" | "abaixo" | "na-media" | "nova";
+
+export type ComparacaoDeCategoria = {
+    categoria: string;
+    /** Gasto no mês escolhido. */
+    atual: number;
+    /** Média dos meses anteriores que têm dados. */
+    media: number;
+    diferenca: number;
+    /** diferenca / media; null quando não havia gasto antes. */
+    fracao: number | null;
+    situacao: SituacaoNaMedia;
+};
+
+export type ComparacaoDosMeses = {
+    mes: string;
+    gastos: number;
+    /** Quantos meses anteriores (com dados) entraram na média. 0 = não dá para comparar. */
+    mesesNaMedia: number;
+    mediaDosGastos: number | null;
+    diferenca: number | null;
+    fracao: number | null;
+    situacao: SituacaoNaMedia | null;
+    categorias: ComparacaoDeCategoria[];
+};
+
+function situacaoDe(atual: number, media: number): SituacaoNaMedia {
+    if (media === 0) {
+        return atual > 0 ? "nova" : "na-media";
+    }
+
+    const diferenca = atual - media;
+    const fracao = diferenca / media;
+
+    if (diferenca >= LIMIAR_DA_MEDIA.reais && fracao >= LIMIAR_DA_MEDIA.fracao) {
+        return "acima";
+    }
+
+    if (-diferenca >= LIMIAR_DA_MEDIA.reais && -fracao >= LIMIAR_DA_MEDIA.fracao) {
+        return "abaixo";
+    }
+
+    return "na-media";
+}
+
+const ORDEM_DA_SITUACAO: Record<SituacaoNaMedia, number> = { acima: 0, nova: 1, "na-media": 2, abaixo: 3 };
+
+/**
+ * Compara os gastos do mês escolhido com a média dos meses anteriores.
+ *
+ * Só entram na média os meses que têm dados: um mês que a pessoa não importou
+ * puxaria a média para baixo e faria tudo parecer "acima da média".
+ */
+export function compararMeses(historico: MesDoHistorico[], mes: string): ComparacaoDosMeses {
+    const atual = historico.find((m) => m.mes === mes);
+    const anteriores = historico.filter((m) => m.mes < mes && m.temDados);
+    const gastos = atual?.gastos ?? 0;
+
+    if (anteriores.length === 0) {
+        return {
+            mes,
+            gastos,
+            mesesNaMedia: 0,
+            mediaDosGastos: null,
+            diferenca: null,
+            fracao: null,
+            situacao: null,
+            categorias: [],
+        };
+    }
+
+    const media = (valores: number[]) => arredondar(valores.reduce((soma, v) => soma + v, 0) / anteriores.length);
+    const totalDe = (m: MesDoHistorico | undefined, categoria: string) =>
+        m?.categorias.find((c) => c.categoria === categoria)?.total ?? 0;
+
+    const nomes = new Set<string>();
+    for (const m of [...anteriores, ...(atual === undefined ? [] : [atual])]) {
+        m.categorias.forEach((c) => nomes.add(c.categoria));
+    }
+
+    const categorias = [...nomes]
+        .map((categoria): ComparacaoDeCategoria => {
+            const valorAtual = totalDe(atual, categoria);
+            const valorMedio = media(anteriores.map((m) => totalDe(m, categoria)));
+            const diferenca = arredondar(valorAtual - valorMedio);
+
+            return {
+                categoria,
+                atual: valorAtual,
+                media: valorMedio,
+                diferenca,
+                fracao: valorMedio > 0 ? diferenca / valorMedio : null,
+                situacao: situacaoDe(valorAtual, valorMedio),
+            };
+        })
+        .sort(
+            (a, b) =>
+                ORDEM_DA_SITUACAO[a.situacao] - ORDEM_DA_SITUACAO[b.situacao] ||
+                (a.situacao === "abaixo" ? a.diferenca - b.diferenca : b.diferenca - a.diferenca)
+        );
+
+    const mediaDosGastos = media(anteriores.map((m) => m.gastos));
+    const diferenca = arredondar(gastos - mediaDosGastos);
+
+    return {
+        mes,
+        gastos,
+        mesesNaMedia: anteriores.length,
+        mediaDosGastos,
+        diferenca,
+        fracao: mediaDosGastos > 0 ? diferenca / mediaDosGastos : null,
+        situacao: situacaoDe(gastos, mediaDosGastos),
+        categorias,
+    };
+}
+
+export type PontoDaSerie = {
+    mes: string;
+    temDados: boolean;
+    /** Gasto do mês: o total, ou só o da categoria escolhida. */
+    valor: number;
+    /** Quanto a categoria pesou nos gastos do mês (0.13 = 13%). null para "todas" ou mês sem gastos. */
+    fatia: number | null;
+    /** Comparação com a média dos outros meses; null se o mês não tem dados ou não há base. */
+    situacao: SituacaoNaMedia | null;
+};
+
+export type SerieMensal = {
+    categoria: string | null;
+    pontos: PontoDaSerie[];
+    /** Média dos OUTROS meses com dados (o mês escolhido não entra). */
+    media: number | null;
+    /** Fatia média da categoria nos outros meses com gastos. */
+    fatiaMedia: number | null;
+};
+
+/**
+ * Valores mês a mês de uma categoria (ou do total, com categoria null), para o
+ * gráfico e a tabela da comparação.
+ *
+ * Cada mês é comparado com a média dos outros meses com dados da janela: assim
+ * dá para achar o mês em que, por exemplo, Transporte fugiu do normal. A
+ * `fatia` responde "quanto isso pesou no total do mês", que é o que separa
+ * "gastei mais com tudo" de "gastei mais com esta categoria em relação ao resto".
+ */
+export function serieMensal(historico: MesDoHistorico[], categoria: string | null, mes: string): SerieMensal {
+    const valorDe = (m: MesDoHistorico) =>
+        categoria === null ? m.gastos : (m.categorias.find((c) => c.categoria === categoria)?.total ?? 0);
+    const fatiaDe = (m: MesDoHistorico) =>
+        categoria === null || !m.temDados || m.gastos <= 0 ? null : valorDe(m) / m.gastos;
+
+    const mediaSem = (excluido: string) => {
+        const outros = historico.filter((m) => m.temDados && m.mes !== excluido);
+
+        return outros.length === 0 ? null : arredondar(outros.reduce((soma, m) => soma + valorDe(m), 0) / outros.length);
+    };
+
+    const pontos = historico.map((m): PontoDaSerie => {
+        const base = mediaSem(m.mes);
+
+        return {
+            mes: m.mes,
+            temDados: m.temDados,
+            valor: m.temDados ? valorDe(m) : 0,
+            fatia: fatiaDe(m),
+            situacao: m.temDados && base !== null ? situacaoDe(valorDe(m), base) : null,
+        };
+    });
+
+    const fatiasDosOutros = historico
+        .filter((m) => m.mes !== mes)
+        .map(fatiaDe)
+        .filter((f): f is number => f !== null);
+
+    return {
+        categoria,
+        pontos,
+        media: mediaSem(mes),
+        fatiaMedia:
+            fatiasDosOutros.length === 0 ? null : fatiasDosOutros.reduce((soma, f) => soma + f, 0) / fatiasDosOutros.length,
+    };
+}
+
+/** Categorias com gasto em algum mês da janela, da que mais gastou para a que menos gastou. */
+export function categoriasDoHistorico(historico: MesDoHistorico[]): string[] {
+    const totais = new Map<string, number>();
+
+    for (const m of historico) {
+        for (const c of m.categorias) {
+            totais.set(c.categoria, (totais.get(c.categoria) ?? 0) + c.total);
+        }
+    }
+
+    return [...totais.entries()]
+        .filter(([, total]) => total > 0)
+        .sort((a, b) => b[1] - a[1])
+        .map(([nome]) => nome);
+}
+
+/** "Transporte foi 13% dos gastos de novembro (nos outros meses, 8%)." */
+export function descreverFatia(serie: SerieMensal, mes: string): string | null {
+    const ponto = serie.pontos.find((p) => p.mes === mes);
+
+    if (serie.categoria === null || ponto === undefined || ponto.fatia === null) {
+        return null;
+    }
+
+    const mesEscrito = nomeDoMes(mes).split(" ")[0].toLowerCase();
+    const frase = `${serie.categoria} foi ${Math.round(ponto.fatia * 100)}% dos gastos de ${mesEscrito}`;
+
+    return serie.fatiaMedia === null
+        ? `${frase}.`
+        : `${frase} (nos outros meses, ${Math.round(serie.fatiaMedia * 100)}%).`;
+}
+
+/** "+R$ 120,00 (+35%)", "-R$ 40,00 (-20%)" ou "+R$ 80,00" quando não havia base. */
+export function descreverDiferenca(diferenca: number, fracao: number | null): string {
+    const sinal = diferenca > 0 ? "+" : "";
+    const valor = `${sinal}${formatarMoeda(diferenca)}`;
+
+    if (fracao === null) {
+        return valor;
+    }
+
+    const porcentagem = Math.round(fracao * 100);
+
+    return `${valor} (${porcentagem > 0 ? "+" : ""}${porcentagem}%)`;
+}
+
+/** Frase do topo da tela de comparação. */
+export function descreverComparacao(comparacao: ComparacaoDosMeses): string {
+    if (comparacao.mesesNaMedia === 0 || comparacao.mediaDosGastos === null) {
+        return "Importe os meses anteriores para comparar com a média.";
+    }
+
+    const umMes = comparacao.mesesNaMedia === 1;
+    const daBase = umMes ? "do mês anterior" : `da média dos ${comparacao.mesesNaMedia} meses anteriores`;
+    const diferenca = Math.abs(comparacao.diferenca ?? 0);
+
+    if (comparacao.situacao === "acima") {
+        return `${formatarMoeda(diferenca)} acima ${daBase}.`;
+    }
+
+    if (comparacao.situacao === "abaixo") {
+        return `${formatarMoeda(diferenca)} abaixo ${daBase}.`;
+    }
+
+    if (comparacao.situacao === "nova") {
+        return umMes ? "Não havia gastos no mês anterior." : "Não havia gastos nos meses anteriores.";
+    }
+
+    return umMes
+        ? `Parecido com o mês anterior (${formatarMoeda(comparacao.mediaDosGastos)}).`
+        : `Dentro da média dos ${comparacao.mesesNaMedia} meses anteriores (${formatarMoeda(comparacao.mediaDosGastos)}).`;
 }

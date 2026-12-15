@@ -53,6 +53,47 @@ function lerHora(valor) {
     return hora;
 }
 
+const FORMATO_DE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Open Finance pelo Meu Pluggy. null = desligado (nenhuma das variáveis definida).
+ * Configuração pela metade é erro: melhor avisar ao subir do que falhar calado.
+ */
+function lerPluggy(ambiente) {
+    const clientId = textoOuNulo(ambiente.PLUGGY_CLIENT_ID);
+    const clientSecret = textoOuNulo(ambiente.PLUGGY_CLIENT_SECRET);
+    const itensEmTexto = textoOuNulo(ambiente.PLUGGY_ITEM_IDS);
+    const inicio = textoOuNulo(ambiente.PLUGGY_INICIO);
+
+    if (clientId === null && clientSecret === null && itensEmTexto === null) {
+        return null;
+    }
+
+    if (clientId === null || clientSecret === null || itensEmTexto === null) {
+        throw new Error(
+            "Para sincronizar com o Open Finance, defina PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET e PLUGGY_ITEM_IDS juntos."
+        );
+    }
+
+    const itens = [...new Set(itensEmTexto.split(",").map((item) => item.trim()).filter((item) => item !== ""))];
+
+    if (itens.length === 0 || itens.some((item) => !FORMATO_DE_UUID.test(item))) {
+        throw new Error(
+            "PLUGGY_ITEM_IDS deve ter os IDs das conexões do Pluggy (formato UUID), separados por vírgula."
+        );
+    }
+
+    if (inicio !== null) {
+        const data = new Date(`${inicio}T00:00:00Z`);
+
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || Number.isNaN(data.getTime()) || data.toISOString().slice(0, 10) !== inicio) {
+            throw new Error("PLUGGY_INICIO deve ser uma data no formato AAAA-MM-DD.");
+        }
+    }
+
+    return { clientId, clientSecret, itens, inicio };
+}
+
 /**
  * Monta a configuração a partir de um objeto de ambiente.
  * Recebe o ambiente por parâmetro para poder ser testada sem mexer no processo.
@@ -85,5 +126,7 @@ export function lerConfiguracao(ambiente = process.env) {
         contaDoFirebase: textoOuNulo(ambiente.FIREBASE_SERVICE_ACCOUNT),
         // A partir de que hora os avisos do dia (contas, pagamento, treino) saem.
         horaDosAvisos: lerHora(ambiente.HORA_DOS_AVISOS),
+        // Sincronização com o Open Finance (Meu Pluggy). null = desligada.
+        pluggy: lerPluggy(ambiente),
     };
 }

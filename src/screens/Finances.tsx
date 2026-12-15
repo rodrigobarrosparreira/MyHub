@@ -6,7 +6,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../types/navigation";
-import { Categoria, Renda, Transacao, TransacaoImportada } from "../types/financas";
+import { Categoria, Renda, Sincronizacao, Transacao, TransacaoImportada } from "../types/financas";
 import { descreverErro, ficouSemConexao } from "../api/http";
 import {
     listarTransacoes,
@@ -18,6 +18,8 @@ import {
     listarCategorias,
     criarCategoria,
     removerCategoria,
+    obterSincronizacao,
+    sincronizarAgora,
 } from "../api/financas";
 import { escolherCsv } from "../device/arquivos";
 import { useMensagem } from "../hooks/useMensagem";
@@ -25,7 +27,10 @@ import Aviso from "../components/Aviso";
 import Carregando from "../components/Carregando";
 import GerenciarCategorias from "../components/GerenciarCategorias";
 import {
+    avisoDaSincronizacao,
     descreverImportacao,
+    descreverResultadoDaImportacao,
+    descreverSincronizacao,
     descreverUsoDaRenda,
     filtrarPorCategoria,
     formatarData,
@@ -58,6 +63,10 @@ export default function Finances({ navigation, route }: Props) {
     const [importando, setImportando] = useState(false);
     const [erro, setErro] = useState<string | null>(null);
     const [semConexao, setSemConexao] = useState(false);
+
+    /** Open Finance: null = ainda não se sabe (ou servidor antigo, sem a rota). */
+    const [sincronizacao, setSincronizacao] = useState<Sincronizacao | null>(null);
+    const [sincronizando, setSincronizando] = useState(false);
 
     const [editandoRenda, setEditandoRenda] = useState(false);
     const [valorDaRenda, setValorDaRenda] = useState("");
@@ -121,6 +130,14 @@ export default function Finances({ navigation, route }: Props) {
         setFiltro((atual) => (atual === categoria ? null : categoria));
     }
 
+    async function buscarSincronizacao() {
+        try {
+            setSincronizacao((await obterSincronizacao()) ?? null);
+        } catch {
+            setSincronizacao(null);
+        }
+    }
+
     const carregar = useCallback(
         async (mostrarCarregando = true) => {
             if (mostrarCarregando) {
@@ -138,6 +155,10 @@ export default function Finances({ navigation, route }: Props) {
                 setRenda(rendaSalva);
                 setCategorias(categoriasSalvas);
                 setErro(null);
+
+                // A situação do Open Finance não segura a tela: vem depois e,
+                // se falhar, o cartão dela só não aparece.
+                buscarSincronizacao();
                 setSemConexao(false);
             } catch (problema) {
                 setTransacoes([]);
@@ -162,13 +183,7 @@ export default function Finances({ navigation, route }: Props) {
         setImportando(true);
 
         try {
-            const { importadas, repetidas } = await importarTransacoes(lidas);
-
-            mostrar(
-                repetidas === 0
-                    ? `${importadas} transações importadas.`
-                    : `${importadas} novas · ${repetidas} já estavam salvas.`
-            );
+            mostrar(descreverResultadoDaImportacao(await importarTransacoes(lidas)));
 
             // Vai para o mês mais recente do arquivo, que é o que a pessoa quer ver.
             const ultimoMes = lidas.map((t) => t.data).sort()[lidas.length - 1].slice(0, 7);
@@ -213,6 +228,31 @@ export default function Finances({ navigation, route }: Props) {
             { text: "Cancelar", style: "cancel" },
             { text: "Importar", onPress: () => enviar(lido.valor.transacoes) },
         ]);
+    }
+
+    // ------------------------------------------------------------ Open Finance
+
+    async function sincronizarComOBanco() {
+        vibrar("leve");
+        setSincronizando(true);
+
+        try {
+            const { importadas, situacao } = await sincronizarAgora();
+
+            setSincronizacao(situacao);
+            mostrar(
+                importadas === 0
+                    ? "Nada novo no banco por enquanto."
+                    : importadas === 1
+                    ? "1 transação nova do banco."
+                    : `${importadas} transações novas do banco.`
+            );
+            await carregar(false);
+        } catch (problema) {
+            alertar("Não foi possível sincronizar", descreverErro(problema));
+        } finally {
+            setSincronizando(false);
+        }
     }
 
     // ------------------------------------------------------------ renda
@@ -497,6 +537,42 @@ export default function Finances({ navigation, route }: Props) {
                             </View>
                         </Pressable>
                     ))}
+                </View>
+            )}
+
+            {sincronizacao?.configurada === true && (
+                <View style={styles.cartao}>
+                    <View style={styles.sincronizacaoTopo}>
+                        <Ionicons name="sync-outline" size={20} color="#0F172A" />
+                        <Text style={[styles.tituloDoCartao, styles.semMargem]}>Sincronização com o banco</Text>
+                    </View>
+                    <Text style={styles.detalhe}>
+                        {sincronizando ? "Sincronizando com o banco..." : descreverSincronizacao(sincronizacao)}
+                    </Text>
+                    {sincronizacao.bancos.length > 0 && (
+                        <Text style={styles.dicaDoCartao}>
+                            {sincronizacao.bancos.map((banco) => banco.nome).join(", ")} · pelo Open Finance, atualizado 1
+                            vez por dia.
+                        </Text>
+                    )}
+                    {avisoDaSincronizacao(sincronizacao) !== null && (
+                        <Aviso tipo="atencao" texto={avisoDaSincronizacao(sincronizacao) ?? ""} />
+                    )}
+                    <Pressable
+                        style={[
+                            styles.botaoContorno,
+                            styles.botaoDentroDoCartao,
+                            (sincronizando || sincronizacao.emAndamento) && styles.desligado,
+                        ]}
+                        onPress={sincronizarComOBanco}
+                        disabled={sincronizando || sincronizacao.emAndamento}
+                        accessibilityRole="button"
+                    >
+                        <Ionicons name="refresh-outline" size={20} color="#0F172A" />
+                        <Text style={styles.botaoContornoTexto}>
+                            {sincronizando ? "Sincronizando..." : "Sincronizar agora"}
+                        </Text>
+                    </Pressable>
                 </View>
             )}
 
@@ -990,6 +1066,19 @@ const styles = StyleSheet.create({
         flexDirection: "row",
         gap: 8,
         marginTop: 12,
+    },
+    sincronizacaoTopo: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        marginBottom: 8,
+    },
+    semMargem: {
+        marginBottom: 0,
+    },
+    botaoDentroDoCartao: {
+        marginTop: 12,
+        marginBottom: 0,
     },
     botaoContorno: {
         flexDirection: "row",

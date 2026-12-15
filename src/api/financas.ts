@@ -1,4 +1,13 @@
-import { Categoria, ContaFixa, MesDoHistorico, Renda, ResultadoDaImportacao, Transacao, TransacaoImportada } from "../types/financas";
+import {
+    Categoria,
+    ContaFixa,
+    MesDoHistorico,
+    Renda,
+    ResultadoDaImportacao,
+    Sincronizacao,
+    Transacao,
+    TransacaoImportada,
+} from "../types/financas";
 import { requisitar } from "./http";
 
 // Chamadas do módulo de Finanças no backend.
@@ -17,7 +26,7 @@ export function listarTransacoes(mes: string): Promise<Transacao[]> {
  * arquivo é seguro, porque o servidor ignora as transações repetidas.
  */
 export async function importarTransacoes(transacoes: TransacaoImportada[]): Promise<ResultadoDaImportacao> {
-    const total: ResultadoDaImportacao = { importadas: 0, repetidas: 0 };
+    const total: ResultadoDaImportacao = { importadas: 0, repetidas: 0, daSincronizacao: 0 };
 
     for (let inicio = 0; inicio < transacoes.length; inicio += POR_ENVIO) {
         const parte = await requisitar<ResultadoDaImportacao>("/api/financas/importacoes", {
@@ -27,9 +36,25 @@ export async function importarTransacoes(transacoes: TransacaoImportada[]): Prom
 
         total.importadas += parte.importadas;
         total.repetidas += parte.repetidas;
+        // Servidor de versão anterior não manda o campo.
+        total.daSincronizacao += parte.daSincronizacao ?? 0;
     }
 
     return total;
+}
+
+// ---------------------------------------------------------------- Open Finance
+
+export function obterSincronizacao(): Promise<Sincronizacao> {
+    return requisitar<Sincronizacao>("/api/financas/sincronizacao");
+}
+
+/**
+ * Pede ao servidor uma sincronização agora e espera ela terminar. Pode levar
+ * alguns segundos (vários bancos e páginas), por isso o tempo limite é maior.
+ */
+export function sincronizarAgora(): Promise<{ importadas: number; falhas: number; situacao: Sincronizacao }> {
+    return requisitar("/api/financas/sincronizacao", { metodo: "POST", tempoLimite: 60_000 });
 }
 
 export function mudarCategoria(

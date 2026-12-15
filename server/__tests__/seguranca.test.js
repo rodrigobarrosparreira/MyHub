@@ -91,6 +91,7 @@ describe("lerConfiguracao", () => {
             origemCors: "*",
             contaDoFirebase: null,
             horaDosAvisos: 8,
+            pluggy: null,
         });
     });
 

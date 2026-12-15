@@ -2,10 +2,21 @@
 //
 // O CSV é lido no aplicativo (src/dominio/financas.ts); o servidor recebe as
 // transações já interpretadas, confere cada campo e grava.
+//
+// Com o Open Finance ligado, as transações também chegam sozinhas
+// (openfinance/sincronizacao.js); /sincronizacao mostra a situação e pede uma
+// rodada na hora.
 
 import { ErroHttp, lerCorpo, responderJson, responderSemConteudo } from "../http.js";
 import { booleano, textoObrigatorio } from "../validacao.js";
 import * as repositorio from "../repositorios/financas.js";
+import {
+    inicioParaImportacao,
+    sincronizacaoConfigurada,
+    sincronizar,
+    situacaoParaOApp,
+} from "../openfinance/sincronizacao.js";
+import { PREFIXO_DO_IDENTIFICADOR } from "../openfinance/converter.js";
 
 const ORIGENS = ["cartao", "conta"];
 const TIPOS = ["gasto", "entrada", "interno"];
@@ -60,6 +71,32 @@ function valorEmReais(valor, campo) {
     return Math.round(valor * 100) / 100;
 }
 
+/** O prefixo "pluggy:" é reservado para as transações do Open Finance. */
+function semPrefixoDoOpenFinance(identificador) {
+    if (identificador.startsWith(PREFIXO_DO_IDENTIFICADOR)) {
+        throw new ErroHttp(400, 'O campo "identificador" tem um valor inválido.');
+    }
+
+    return identificador;
+}
+
+/**
+ * Separa as transações do CSV que caem no período que já vem do Open Finance
+ * (a partir da data de início de cada origem). Gravar as duas somaria o mesmo
+ * gasto duas vezes, com identificadores diferentes.
+ */
+function separarPeriodoSincronizado(transacoes) {
+    const inicio = inicioParaImportacao();
+
+    if (inicio === null) {
+        return { aGravar: transacoes, daSincronizacao: 0 };
+    }
+
+    const aGravar = transacoes.filter((t) => t.data < inicio[t.origem]);
+
+    return { aGravar, daSincronizacao: transacoes.length - aGravar.length };
+}
+
 function lerTransacao(item, posicao) {
     if (item === null || typeof item !== "object" || Array.isArray(item)) {
         throw new ErroHttp(400, `A transação ${posicao} não é um objeto.`);
@@ -67,7 +104,7 @@ function lerTransacao(item, posicao) {
 
     return {
         origem: umDe(item.origem, ORIGENS, "origem"),
-        identificador: textoObrigatorio(item.identificador, "identificador", 300),
+        identificador: semPrefixoDoOpenFinance(textoObrigatorio(item.identificador, "identificador", 300)),
         data: dataDoDia(item.data, "data"),
         descricao: textoObrigatorio(item.descricao, "descrição", 200),
         forma: textoObrigatorio(item.forma, "forma", 40),
@@ -115,6 +152,31 @@ function lerConta(corpo) {
 }
 
 export const rotasDeFinancas = [
+    {
+        metodo: "GET",
+        padrao: /^\/api\/financas\/sincronizacao$/,
+        async acao(requisicao, resposta) {
+            responderJson(resposta, 200, situacaoParaOApp());
+        },
+    },
+    {
+        metodo: "POST",
+        padrao: /^\/api\/financas\/sincronizacao$/,
+        // Pede uma rodada agora e responde quando ela termina. Os dados no
+        // Pluggy só mudam 1 vez por dia; o botão serve para não esperar as 6 h.
+        async acao(requisicao, resposta) {
+            if (!sincronizacaoConfigurada()) {
+                throw new ErroHttp(
+                    409,
+                    "A sincronização com o banco não está configurada no servidor (veja PLUGGY_* no server/.env)."
+                );
+            }
+
+            const resultado = await sincronizar();
+
+            responderJson(resposta, 200, { ...resultado, situacao: situacaoParaOApp() });
+        },
+    },
     {
         metodo: "GET",
         padrao: /^\/api\/financas\/contas$/,
@@ -241,8 +303,11 @@ export const rotasDeFinancas = [
 
             // Tudo é conferido antes de gravar: um item inválido recusa o envio inteiro.
             const transacoes = corpo.transacoes.map((item, i) => lerTransacao(item, i + 1));
+            const { aGravar, daSincronizacao } = separarPeriodoSincronizado(transacoes);
+            const resultado =
+                aGravar.length === 0 ? { importadas: 0, repetidas: 0 } : repositorio.importarTransacoes(aGravar);
 
-            responderJson(resposta, 201, repositorio.importarTransacoes(transacoes));
+            responderJson(resposta, 201, { ...resultado, daSincronizacao });
         },
     },
     {

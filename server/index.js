@@ -19,6 +19,8 @@ const { criarAplicacao } = await import("./app.js");
 const { criarClienteFcm, lerContaDeServico } = await import("./push/fcm.js");
 const { configurarPush } = await import("./push/notificador.js");
 const { iniciarAgendador } = await import("./push/agendador.js");
+const { criarClientePluggy } = await import("./openfinance/cliente.js");
+const { configurarSincronizacao, iniciarSincronizacaoPeriodica } = await import("./openfinance/sincronizacao.js");
 
 const configuracao = lerConfiguracao();
 const https = configuracao.tls !== null;
@@ -28,6 +30,18 @@ const https = configuracao.tls !== null;
 // na hora de enviar.
 if (configuracao.contaDoFirebase !== null) {
     configurarPush(criarClienteFcm({ conta: lerContaDeServico(configuracao.contaDoFirebase) }));
+}
+
+// Open Finance: só liga com as credenciais do Pluggy no .env.
+if (configuracao.pluggy !== null) {
+    configurarSincronizacao({
+        cliente: criarClientePluggy({
+            clientId: configuracao.pluggy.clientId,
+            clientSecret: configuracao.pluggy.clientSecret,
+        }),
+        itens: configuracao.pluggy.itens,
+        inicioFixo: configuracao.pluggy.inicio,
+    });
 }
 
 const atender = criarAplicacao({
@@ -62,6 +76,13 @@ servidor.listen(configuracao.porta, configuracao.host, () => {
     } else {
         iniciarAgendador({ horaMinima: configuracao.horaDosAvisos });
         console.log(`Push ligado: avisos do dia a partir das ${configuracao.horaDosAvisos}h.`);
+    }
+
+    if (configuracao.pluggy === null) {
+        console.log("Open Finance desligado: defina PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET e PLUGGY_ITEM_IDS para sincronizar.");
+    } else {
+        iniciarSincronizacaoPeriodica();
+        console.log(`Open Finance ligado: ${configuracao.pluggy.itens.length} banco(s), sincronização a cada 6 h.`);
     }
 
     if (!https) {

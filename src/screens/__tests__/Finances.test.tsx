@@ -4,7 +4,7 @@ import Finances from "../Finances";
 import * as api from "../../api/financas";
 import { escolherCsv } from "../../device/arquivos";
 import { ErroDeApi } from "../../api/http";
-import { Transacao } from "../../types/financas";
+import { Sincronizacao, Transacao } from "../../types/financas";
 import { CATEGORIAS, mesDe, nomeDoMes } from "../../dominio/financas";
 
 jest.mock("../../api/financas");
@@ -44,6 +44,17 @@ const fatura: Transacao = {
     valor: -800,
     tipo: "interno",
     categoria: "Movimentação interna",
+};
+
+const situacaoDoBanco: Sincronizacao = {
+    configurada: true,
+    emAndamento: false,
+    ultimaTentativa: "2026-12-15T12:00:00.000Z",
+    ultimoSucesso: "2026-12-15T12:00:00.000Z",
+    importadas: 0,
+    erro: null,
+    inicio: { cartao: "2026-12-01", conta: "2026-12-01" },
+    bancos: [{ nome: "Nubank", situacao: "ok", atualizadoNoBanco: null, erro: null }],
 };
 
 let alerta: jest.SpyInstance;
@@ -179,13 +190,69 @@ describe("<Finances />", () => {
         expect(screen.getByText(/Informe sua renda/)).toBeOnTheScreen();
     });
 
+    test("sem Open Finance configurado, o cartão de sincronização não aparece", async () => {
+        apiMock.obterSincronizacao.mockResolvedValue({ ...situacaoDoBanco, configurada: false, bancos: [] });
+
+        await renderizar();
+        await screen.findByText("Padaria do Bairro");
+
+        expect(screen.queryByText("Sincronizar agora")).toBeNull();
+    });
+
+    test("mostra a situação do Open Finance e sincroniza na hora", async () => {
+        apiMock.obterSincronizacao.mockResolvedValue(situacaoDoBanco);
+        apiMock.sincronizarAgora.mockResolvedValueOnce({
+            importadas: 3,
+            falhas: 0,
+            situacao: { ...situacaoDoBanco, importadas: 3 },
+        });
+
+        await renderizar();
+
+        expect(await screen.findByText("Sincronização com o banco")).toBeOnTheScreen();
+        expect(screen.getByText(/Nubank · pelo Open Finance/)).toBeOnTheScreen();
+
+        await fireEvent.press(screen.getByText("Sincronizar agora"));
+
+        expect(await screen.findByText("3 transações novas do banco.")).toBeOnTheScreen();
+        expect(apiMock.listarTransacoes).toHaveBeenCalledTimes(2);
+
+        apiMock.sincronizarAgora.mockRejectedValueOnce(new ErroDeApi("O Pluggy recusou o acesso.", 500, false));
+        await fireEvent.press(screen.getByText("Sincronizar agora"));
+
+        await waitFor(() =>
+            expect(alerta).toHaveBeenLastCalledWith("Não foi possível sincronizar", "O Pluggy recusou o acesso.")
+        );
+    });
+
+    test("avisa quando a autorização do banco venceu", async () => {
+        apiMock.obterSincronizacao.mockResolvedValue({
+            ...situacaoDoBanco,
+            bancos: [{ ...situacaoDoBanco.bancos[0], situacao: "reconectar" }],
+        });
+
+        await renderizar();
+
+        expect(await screen.findByText(/Reconecte em meu.pluggy.ai/)).toBeOnTheScreen();
+    });
+
+    test("situação do Open Finance que falha não atrapalha a tela", async () => {
+        apiMock.obterSincronizacao.mockRejectedValue(new ErroDeApi("Endereço não encontrado.", 404, false));
+
+        await renderizar();
+
+        expect(await screen.findByText("Padaria do Bairro")).toBeOnTheScreen();
+        expect(screen.queryByText("Sincronização com o banco")).toBeNull();
+        expect(screen.queryByText("Endereço não encontrado.")).toBeNull();
+    });
+
     test("importa um CSV, confirma e vai para o mês do arquivo", async () => {
         escolherMock.mockResolvedValue({
             situacao: "ok",
             nome: "fatura.csv",
             texto: "date,title,amount\n2026-10-02,iFood,45.90\n2026-11-03,Uber,10",
         });
-        apiMock.importarTransacoes.mockResolvedValue({ importadas: 1, repetidas: 1 });
+        apiMock.importarTransacoes.mockResolvedValue({ importadas: 1, repetidas: 1, daSincronizacao: 0 });
 
         await renderizar();
         await screen.findByText("Padaria do Bairro");
@@ -214,7 +281,7 @@ describe("<Finances />", () => {
             nome: "extrato.csv",
             texto: `Data,Valor,Identificador,Descrição\n01/${mes.slice(5)}/${mes.slice(0, 4)},-1.00,a,Compra no débito - LOJA`,
         });
-        apiMock.importarTransacoes.mockResolvedValueOnce({ importadas: 1, repetidas: 0 });
+        apiMock.importarTransacoes.mockResolvedValueOnce({ importadas: 1, repetidas: 0, daSincronizacao: 0 });
 
         await renderizar();
         await screen.findByText("Padaria do Bairro");

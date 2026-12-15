@@ -1,4 +1,8 @@
 import {
+    avisoDaSincronizacao,
+    descreverQuando,
+    descreverResultadoDaImportacao,
+    descreverSincronizacao,
     categorizar,
     filtrarPorDia,
     validarConta,
@@ -27,7 +31,7 @@ import {
     validarNomeDaCategoria,
     validarRenda,
 } from "../financas";
-import { MesDoHistorico, Transacao } from "../../types/financas";
+import { MesDoHistorico, Sincronizacao, Transacao } from "../../types/financas";
 
 // Arquivos de exemplo com dados INVENTADOS, no mesmo formato que o Nubank
 // exporta. Nunca use um extrato real nos testes: ele iria para o repositório.
@@ -567,5 +571,71 @@ describe("contas fixas e filtro por dia", () => {
 
         expect(filtrarPorDia(lista, "2026-11-05").map((t) => t.id)).toEqual(["1"]);
         expect(filtrarPorDia(lista, null)).toBe(lista);
+    });
+});
+
+describe("Open Finance", () => {
+    const base: Sincronizacao = {
+        configurada: true,
+        emAndamento: false,
+        ultimaTentativa: null,
+        ultimoSucesso: null,
+        importadas: 0,
+        erro: null,
+        inicio: null,
+        bancos: [],
+    };
+
+    test("resultado da importação do CSV", () => {
+        expect(descreverResultadoDaImportacao({ importadas: 3, repetidas: 0, daSincronizacao: 0 })).toBe(
+            "3 transações importadas."
+        );
+        expect(descreverResultadoDaImportacao({ importadas: 3, repetidas: 2, daSincronizacao: 0 })).toBe(
+            "3 novas · 2 já estavam salvas."
+        );
+        expect(descreverResultadoDaImportacao({ importadas: 0, repetidas: 0, daSincronizacao: 4 })).toBe(
+            "0 novas · 4 já vêm do banco (Open Finance)."
+        );
+    });
+
+    test("quanto tempo atrás", () => {
+        const agora = new Date(2026, 11, 15, 14, 30);
+        const iso = (...partes: [number, number, number, number, number]) => new Date(...partes).toISOString();
+
+        expect(descreverQuando(iso(2026, 11, 15, 14, 30), agora)).toBe("agora há pouco");
+        expect(descreverQuando(iso(2026, 11, 15, 14, 5), agora)).toBe("há 25 min");
+        expect(descreverQuando(iso(2026, 11, 15, 9, 0), agora)).toBe("há 5 h");
+        expect(descreverQuando(iso(2026, 11, 14, 22, 7), agora)).toBe("ontem às 22:07");
+        expect(descreverQuando(iso(2026, 11, 2, 9, 5), agora)).toBe("em 02/12 às 09:05");
+    });
+
+    test("linha da situação", () => {
+        const agora = new Date(2026, 11, 15, 14, 30);
+        const sucesso = new Date(2026, 11, 15, 14, 0).toISOString();
+
+        expect(descreverSincronizacao(base, agora)).toBe("Ainda não sincronizou com o banco.");
+        expect(descreverSincronizacao({ ...base, ultimaTentativa: sucesso }, agora)).toBe(
+            "Não foi possível sincronizar com o banco."
+        );
+        expect(descreverSincronizacao({ ...base, emAndamento: true }, agora)).toBe("Sincronizando com o banco...");
+        expect(descreverSincronizacao({ ...base, ultimoSucesso: sucesso }, agora)).toBe(
+            "Sincronizado há 30 min · nenhuma transação nova."
+        );
+        expect(descreverSincronizacao({ ...base, ultimoSucesso: sucesso, importadas: 1 }, agora)).toContain(
+            "1 transação nova."
+        );
+        expect(descreverSincronizacao({ ...base, ultimoSucesso: sucesso, importadas: 7 }, agora)).toContain(
+            "7 transações novas."
+        );
+    });
+
+    test("aviso: autorização vencida antes de erro genérico", () => {
+        const banco = { nome: "Nubank", situacao: "ok" as const, atualizadoNoBanco: null, erro: null };
+
+        expect(avisoDaSincronizacao({ ...base, bancos: [banco] })).toBeNull();
+        expect(avisoDaSincronizacao({ ...base, erro: "Sem internet." })).toBe("Sem internet.");
+        expect(
+            avisoDaSincronizacao({ ...base, erro: "Sem internet.", bancos: [{ ...banco, situacao: "reconectar" }] })
+        ).toBe("A autorização do Open Finance venceu (Nubank). Reconecte em meu.pluggy.ai.");
     });
 });

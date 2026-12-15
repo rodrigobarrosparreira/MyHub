@@ -42,6 +42,44 @@ export type Renda = {
 export type ResultadoDaImportacao = {
     importadas: number;
     repetidas: number;
+    /**
+     * Transações do arquivo que caem no período que já vem do banco pelo Open
+     * Finance: não são gravadas, para o mesmo gasto não contar duas vezes.
+     */
+    daSincronizacao: number;
+};
+
+/**
+ * Situação de um banco conectado pelo Open Finance.
+ *
+ * - "ok": sincronizou.
+ * - "atualizando": o Pluggy está buscando os dados novos no banco agora.
+ * - "reconectar": a autorização venceu; é preciso refazer no Meu Pluggy.
+ * - "erro": a última tentativa falhou (veja `erro`).
+ * - "pendente": ainda não sincronizou nenhuma vez.
+ */
+export type SituacaoDoBanco = "ok" | "atualizando" | "reconectar" | "erro" | "pendente";
+
+/** O que GET /api/financas/sincronizacao devolve. */
+export type Sincronizacao = {
+    /** false = o servidor não tem as credenciais do Pluggy (só importação por CSV). */
+    configurada: boolean;
+    emAndamento: boolean;
+    /** Data e hora ISO. */
+    ultimaTentativa: string | null;
+    ultimoSucesso: string | null;
+    /** Transações novas na última rodada. */
+    importadas: number;
+    erro: string | null;
+    /** A partir de quando cada origem vem do banco ("AAAA-MM-DD"); null antes da primeira vez. */
+    inicio: { cartao: string; conta: string } | null;
+    bancos: {
+        nome: string;
+        situacao: SituacaoDoBanco;
+        /** Quando o Pluggy buscou os dados no banco pela última vez (ISO). */
+        atualizadoNoBanco: string | null;
+        erro: string | null;
+    }[];
 };
 
 export type Categoria = {

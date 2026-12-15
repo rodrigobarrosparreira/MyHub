@@ -91,10 +91,10 @@ describe("finanças", () => {
 
         const primeira = await chamar("/api/financas/importacoes", { metodo: "POST", corpo: { transacoes: lote } });
         assert.equal(primeira.status, 201);
-        assert.deepEqual(primeira.corpo, { importadas: 3, repetidas: 0 });
+        assert.deepEqual(primeira.corpo, { importadas: 3, repetidas: 0, daSincronizacao: 0 });
 
         const segunda = await chamar("/api/financas/importacoes", { metodo: "POST", corpo: { transacoes: lote } });
-        assert.deepEqual(segunda.corpo, { importadas: 0, repetidas: 3 });
+        assert.deepEqual(segunda.corpo, { importadas: 0, repetidas: 3, daSincronizacao: 0 });
 
         // Mesmo identificador vindo da fatura é outra transação.
         const doCartao = await chamar("/api/financas/importacoes", {

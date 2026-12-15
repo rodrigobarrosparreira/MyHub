@@ -15,6 +15,8 @@ import {
     obterRenda,
     removerTransacao,
     salvarRenda,
+    obterSincronizacao,
+    sincronizarAgora,
 } from "../financas";
 import { TransacaoImportada } from "../../types/financas";
 
@@ -54,6 +56,28 @@ describe("api de finanças", () => {
         ]);
     });
 
+    test("Open Finance: situação e sincronização com tempo limite maior", async () => {
+        requisitarMock.mockResolvedValue(undefined);
+
+        await obterSincronizacao();
+        await sincronizarAgora();
+
+        expect(requisitarMock.mock.calls).toEqual([
+            ["/api/financas/sincronizacao"],
+            ["/api/financas/sincronizacao", { metodo: "POST", tempoLimite: 60_000 }],
+        ]);
+    });
+
+    test("soma as transações que já vêm do banco", async () => {
+        requisitarMock
+            .mockResolvedValueOnce({ importadas: 100, repetidas: 0, daSincronizacao: 100 })
+            .mockResolvedValueOnce({ importadas: 0, repetidas: 10, daSincronizacao: 40 });
+
+        const lote = Array.from({ length: 250 }, (_, i) => transacao(i));
+
+        await expect(importarTransacoes(lote)).resolves.toEqual({ importadas: 100, repetidas: 10, daSincronizacao: 140 });
+    });
+
     test("importação grande vai em partes de 200 e soma o resultado", async () => {
         requisitarMock
             .mockResolvedValueOnce({ importadas: 150, repetidas: 50 })
@@ -61,7 +85,8 @@ describe("api de finanças", () => {
 
         const lote = Array.from({ length: 250 }, (_, i) => transacao(i));
 
-        await expect(importarTransacoes(lote)).resolves.toEqual({ importadas: 180, repetidas: 70 });
+        // Servidor antigo não manda daSincronizacao: conta como zero.
+        await expect(importarTransacoes(lote)).resolves.toEqual({ importadas: 180, repetidas: 70, daSincronizacao: 0 });
         expect(requisitarMock).toHaveBeenCalledTimes(2);
 
         const [, segunda] = requisitarMock.mock.calls;

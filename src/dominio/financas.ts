@@ -1,4 +1,13 @@
-import { MesDoHistorico, Origem, Renda, TipoDeTransacao, Transacao, TransacaoImportada } from "../types/financas";
+import {
+    MesDoHistorico,
+    Origem,
+    Renda,
+    ResultadoDaImportacao,
+    Sincronizacao,
+    TipoDeTransacao,
+    Transacao,
+    TransacaoImportada,
+} from "../types/financas";
 import { Resultado, falha, sucesso } from "./resultado";
 
 // Regras do módulo de Finanças: leitura dos CSVs do Nubank, categorização
@@ -1023,4 +1032,95 @@ export function descreverComparacao(comparacao: ComparacaoDosMeses): string {
     return umMes
         ? `Parecido com o mês anterior (${formatarMoeda(comparacao.mediaDosGastos)}).`
         : `Dentro da média dos ${comparacao.mesesNaMedia} meses anteriores (${formatarMoeda(comparacao.mediaDosGastos)}).`;
+}
+
+// ---------------------------------------------------------------- Open Finance
+
+/** Mensagem depois de enviar um CSV: "3 novas · 2 já estavam salvas · 4 já vêm do banco". */
+export function descreverResultadoDaImportacao({ importadas, repetidas, daSincronizacao }: ResultadoDaImportacao): string {
+    if (repetidas === 0 && daSincronizacao === 0) {
+        return `${importadas} transações importadas.`;
+    }
+
+    const partes = [`${importadas} novas`];
+
+    if (repetidas > 0) {
+        partes.push(`${repetidas} já estavam salvas`);
+    }
+
+    if (daSincronizacao > 0) {
+        partes.push(`${daSincronizacao} já vêm do banco (Open Finance)`);
+    }
+
+    return `${partes.join(" · ")}.`;
+}
+
+function doisDigitos(numero: number): string {
+    return String(numero).padStart(2, "0");
+}
+
+/** Quanto tempo atrás, em palavras: "agora há pouco", "há 5 min", "há 3 h", "ontem às 14:30", "em 12/12 às 09:05". */
+export function descreverQuando(iso: string, agora: Date = new Date()): string {
+    const momento = new Date(iso);
+    const minutos = Math.floor((agora.getTime() - momento.getTime()) / 60_000);
+    const hora = `${doisDigitos(momento.getHours())}:${doisDigitos(momento.getMinutes())}`;
+
+    if (minutos < 1) {
+        return "agora há pouco";
+    }
+
+    if (minutos < 60) {
+        return `há ${minutos} min`;
+    }
+
+    const mesmoDia = (a: Date, b: Date) =>
+        a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+    if (mesmoDia(momento, agora)) {
+        return `há ${Math.floor(minutos / 60)} h`;
+    }
+
+    const ontem = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1);
+
+    if (mesmoDia(momento, ontem)) {
+        return `ontem às ${hora}`;
+    }
+
+    return `em ${doisDigitos(momento.getDate())}/${doisDigitos(momento.getMonth() + 1)} às ${hora}`;
+}
+
+/** Linha principal do cartão do Open Finance na tela de Finanças. */
+export function descreverSincronizacao(sincronizacao: Sincronizacao, agora: Date = new Date()): string {
+    if (sincronizacao.emAndamento) {
+        return "Sincronizando com o banco...";
+    }
+
+    if (sincronizacao.ultimoSucesso === null) {
+        return sincronizacao.ultimaTentativa === null
+            ? "Ainda não sincronizou com o banco."
+            : "Não foi possível sincronizar com o banco.";
+    }
+
+    const novas =
+        sincronizacao.importadas === 0
+            ? "nenhuma transação nova"
+            : sincronizacao.importadas === 1
+            ? "1 transação nova"
+            : `${sincronizacao.importadas} transações novas`;
+
+    return `Sincronizado ${descreverQuando(sincronizacao.ultimoSucesso, agora)} · ${novas}.`;
+}
+
+/**
+ * O que precisa da atenção da pessoa, ou null. Autorização vencida vem
+ * primeiro: é a única coisa que só ela resolve (no Meu Pluggy).
+ */
+export function avisoDaSincronizacao(sincronizacao: Sincronizacao): string | null {
+    const reconectar = sincronizacao.bancos.filter((banco) => banco.situacao === "reconectar").map((b) => b.nome);
+
+    if (reconectar.length > 0) {
+        return `A autorização do Open Finance venceu (${reconectar.join(", ")}). Reconecte em meu.pluggy.ai.`;
+    }
+
+    return sincronizacao.erro;
 }

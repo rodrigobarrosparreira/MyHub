@@ -26,6 +26,8 @@ export class ErroDeApi extends Error {
 type Opcoes = {
     metodo?: "GET" | "POST" | "PUT" | "DELETE";
     corpo?: unknown;
+    /** Milissegundos até desistir. Padrão: 8 s. */
+    tempoLimite?: number;
 };
 
 export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
@@ -50,7 +52,7 @@ export async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promi
     }
 
     const controlador = new AbortController();
-    const relogio = setTimeout(() => controlador.abort(), TEMPO_LIMITE);
+    const relogio = setTimeout(() => controlador.abort(), opcoes.tempoLimite ?? TEMPO_LIMITE);
 
     let resposta: Response;
 

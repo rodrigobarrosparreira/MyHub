@@ -167,7 +167,7 @@ câmera, notificações e banco são simulados. Resultados completos em
 | Lembretes | `src/screens/Reminders.tsx` | Lembretes com data, hora e notificação agendada |
 | Feriados | `src/screens/Holidays.tsx` | Feriados nacionais vindos da BrasilAPI, com atalho para virar lembrete |
 | Perfil | `src/screens/Profile.tsx` | Nome e foto do usuário (câmera ou galeria), notificações push e endereço do servidor |
-| Finanças | `src/screens/Finances.tsx` | Renda mensal, importação do CSV do Nubank (fatura e extrato), gastos do mês por categoria, categorias próprias |
+| Finanças | `src/screens/Finances.tsx` | Renda mensal, sincronização com o banco (Open Finance) ou importação do CSV do Nubank, gastos do mês por categoria, categorias próprias |
 | Comparar meses | `src/screens/FinanceHistory.tsx` | Gastos dos últimos 6 meses (total ou por categoria), média, peso de cada categoria no mês |
 | Calendário | `src/screens/Calendar.tsx` | Mês com feriados, lembretes, treinos, dia do pagamento, contas fixas e gastos de cada dia; tocar abre o item na tela dele |
 | Contas fixas | `src/screens/Bills.tsx` | Despesas esperadas todo mês (nome, valor, dia do vencimento, categoria) |
@@ -196,6 +196,7 @@ exigem o cabeçalho `Authorization: Bearer <token>` (sem ele: 401).
 | GET DELETE | `/api/financas/transacoes?mes=AAAA-MM` |
 | PUT DELETE | `/api/financas/transacoes/{id}` |
 | POST | `/api/financas/importacoes` |
+| GET POST | `/api/financas/sincronizacao` |
 | GET PUT | `/api/financas/renda` |
 | GET POST | `/api/financas/categorias` |
 | DELETE | `/api/financas/categorias/{nome}` |
@@ -210,7 +211,17 @@ exigem o cabeçalho `Authorization: Bearer <token>` (sem ele: 401).
 Erros são devolvidos como `{ "erro": "mensagem" }`. Detalhes em
 [docs/etapa-05.md](docs/etapa-05.md).
 
-## Serviço externo
+## Serviços externos
+
+### Open Finance (Meu Pluggy) — opcional
+
+Com as variáveis `PLUGGY_*` no `server/.env`, o **servidor** busca sozinho as
+transações da conta e do cartão no banco, pelo Open Finance, a cada 6 horas (e
+quando você toca em "Sincronizar agora" na tela de Finanças). Usa o plano
+pessoal gratuito do Pluggy. Sem as variáveis, nada muda: a importação por CSV
+continua funcionando. Passo a passo em [docs/etapa-12.md](docs/etapa-12.md).
+
+### BrasilAPI
 
 A tela de Feriados consulta a BrasilAPI:
 
@@ -301,6 +312,7 @@ server/
   http.js                    utilidades de requisição e resposta
   validacao.js               validação dos dados recebidos
   push/                      push pelo FCM, avisos do dia e agendador
+  openfinance/               sincronização com o banco pelo Meu Pluggy (cliente, conversão, agendamento)
   rotas/                     endpoints da API
   repositorios/              SQL de cada área
   __tests__/                 testes do backend (node:test)
@@ -316,6 +328,7 @@ docs/
   etapa-09.md                Etapa 9 — módulo de finanças
   etapa-10.md                Etapa 10 — calendário integrado
   etapa-11.md                Etapa 11 — feedback, push e versão de produção
+  etapa-12.md                Etapa 12 — sincronização com o banco (Open Finance)
   apresentacao.md            checklist do dia e mapa do código
   resultados/                saída das execuções de testes, cobertura e lint
   guia-do-codigo.md          explicação do código arquivo por arquivo

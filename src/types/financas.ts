@@ -30,7 +30,11 @@ export type TransacaoImportada = {
 };
 
 /** Transação salva no servidor. */
-export type Transacao = TransacaoImportada & { id: string };
+export type Transacao = TransacaoImportada & {
+    id: string;
+    /** "O que foi?": nome escrito pela pessoa. Servidor antigo não manda (undefined). */
+    apelido?: string | null;
+};
 
 export type Renda = {
     /** Quanto a pessoa ganha por mês, em reais. 0 = não informado. */

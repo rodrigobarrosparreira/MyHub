@@ -68,6 +68,18 @@ export function mudarCategoria(
     });
 }
 
+/** "O que foi?": null apaga. Com `lembrar`, vale para as outras do mesmo lugar e as próximas. */
+export function definirApelido(
+    id: string,
+    apelido: string | null,
+    lembrar: boolean
+): Promise<{ transacao: Transacao; alteradas: number }> {
+    return requisitar(`/api/financas/transacoes/${encodeURIComponent(id)}/apelido`, {
+        metodo: "PUT",
+        corpo: { apelido, lembrar },
+    });
+}
+
 export function removerTransacao(id: string): Promise<void> {
     return requisitar<void>(`/api/financas/transacoes/${encodeURIComponent(id)}`, { metodo: "DELETE" });
 }

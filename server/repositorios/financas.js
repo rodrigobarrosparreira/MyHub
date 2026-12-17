@@ -4,6 +4,9 @@
 import { randomUUID } from "node:crypto";
 import { banco, CATEGORIAS_PADRAO } from "../db.js";
 
+/** Prefixo das transações do Open Finance (mesmo de openfinance/converter.js). */
+const PREFIXO_DO_OPEN_FINANCE = "pluggy:";
+
 /**
  * Categorias que o app usa por conta própria e por isso não podem ser
  * excluídas: "Outros" recebe as transações de uma categoria excluída, e as
@@ -39,10 +42,11 @@ function converterTransacao(linha) {
         valor: linha.valor,
         tipo: linha.tipo,
         categoria: linha.categoria,
+        apelido: linha.apelido ?? null,
     };
 }
 
-const COLUNAS = "id, origem, identificador, data, descricao, forma, valor, tipo, categoria";
+const COLUNAS = "id, origem, identificador, data, descricao, forma, valor, tipo, categoria, apelido";
 
 /** Transações do mês ("AAAA-MM"), da mais recente para a mais antiga. */
 export function listarTransacoes(mes) {
@@ -68,21 +72,38 @@ function regrasDeCategoria() {
     return new Map(linhas.map((linha) => [linha.chave, linha.categoria]));
 }
 
+function regrasDeApelido() {
+    const linhas = banco.prepare("SELECT chave, apelido FROM regras_de_apelido").all();
+
+    return new Map(linhas.map((linha) => [linha.chave, linha.apelido]));
+}
+
 /**
  * Grava as transações de uma importação, tudo ou nada.
  *
  * As que já existem (mesma origem e identificador) são ignoradas, então
  * importar o mesmo arquivo duas vezes não duplica nada. A categoria escolhida
- * antes pelo usuário para o mesmo estabelecimento vale mais que a sugerida pelo app.
+ * antes pelo usuário para o mesmo estabelecimento vale mais que a sugerida pelo
+ * app, e o apelido lembrado para ele já vem preenchido.
+ *
+ * Exceção: uma transação do Open Finance que volta numa revisão com outra
+ * descrição (o servidor passou a ler melhor o que o banco manda) tem só a
+ * descrição atualizada. Categoria e apelido, que o usuário pode ter mexido,
+ * ficam como estão.
  */
 export function importarTransacoes(transacoes) {
     const regras = regrasDeCategoria();
+    const apelidos = regrasDeApelido();
     const existentes = new Set(nomesDasCategorias());
     const agora = new Date().toISOString();
     const inserir = banco.prepare(
         `INSERT OR IGNORE INTO transacoes
-            (id, origem, identificador, data, descricao, forma, valor, tipo, categoria, importado_em)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            (id, origem, identificador, data, descricao, forma, valor, tipo, categoria, apelido, importado_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const atualizarDescricao = banco.prepare(
+        `UPDATE transacoes SET descricao = ?
+         WHERE origem = ? AND identificador = ? AND descricao != ?`
     );
 
     let importadas = 0;
@@ -96,6 +117,7 @@ export function importarTransacoes(transacoes) {
             // A sugestão do app pode apontar para uma categoria que o usuário
             // excluiu (ex.: "Lazer"); nesse caso a transação vai para "Outros".
             const categoria = existentes.has(sugerida) ? sugerida : "Outros";
+            const apelido = apelidos.get(chaveDaDescricao(t.descricao)) ?? null;
 
             const resultado = inserir.run(
                 randomUUID(),
@@ -107,10 +129,15 @@ export function importarTransacoes(transacoes) {
                 t.valor,
                 t.tipo,
                 categoria,
+                apelido,
                 agora
             );
 
             importadas += Number(resultado.changes);
+
+            if (Number(resultado.changes) === 0 && t.identificador.startsWith(PREFIXO_DO_OPEN_FINANCE)) {
+                atualizarDescricao.run(t.descricao, t.origem, t.identificador, t.descricao);
+            }
         }
 
         banco.exec("COMMIT");
@@ -173,6 +200,75 @@ export function mudarCategoria(id, categoria, lembrar) {
     }
 
     return { transacao: obterTransacao(id), alteradas: mesmas.length };
+}
+
+/** Tamanho máximo do apelido de uma transação. */
+export const TAMANHO_DO_APELIDO = 60;
+
+/**
+ * Dá um apelido à transação ("O que foi?"); null apaga.
+ *
+ * Com `lembrar`, o apelido vira regra para o estabelecimento: as outras
+ * transações dele que ainda não têm apelido recebem o mesmo, e as próximas
+ * importações já chegam com ele. Apagar com `lembrar` desfaz a regra e tira o
+ * apelido das outras que estavam com ele. Devolve null quando a transação não existe.
+ */
+export function definirApelido(id, apelido, lembrar) {
+    const transacao = obterTransacao(id);
+
+    if (transacao === null) {
+        return null;
+    }
+
+    const gravar = banco.prepare("UPDATE transacoes SET apelido = ? WHERE id = ?");
+
+    if (!lembrar) {
+        gravar.run(apelido, id);
+
+        return { transacao: obterTransacao(id), alteradas: 1 };
+    }
+
+    const chave = chaveDaDescricao(transacao.descricao);
+    const regraAnterior = regrasDeApelido().get(chave) ?? null;
+
+    // Só mexe nas outras que estão sem apelido ou com o da regra anterior:
+    // um apelido escrito à mão numa transação específica é preservado.
+    const mesmas = banco
+        .prepare("SELECT id, descricao, apelido FROM transacoes WHERE id != ?")
+        .all(id)
+        .filter(
+            (linha) =>
+                chaveDaDescricao(linha.descricao) === chave &&
+                (linha.apelido === null || linha.apelido === regraAnterior || linha.apelido === transacao.apelido)
+        );
+
+    banco.exec("BEGIN");
+
+    try {
+        if (apelido === null) {
+            banco.prepare("DELETE FROM regras_de_apelido WHERE chave = ?").run(chave);
+        } else {
+            banco
+                .prepare(
+                    `INSERT INTO regras_de_apelido (chave, apelido) VALUES (?, ?)
+                     ON CONFLICT (chave) DO UPDATE SET apelido = excluded.apelido`
+                )
+                .run(chave, apelido);
+        }
+
+        gravar.run(apelido, id);
+
+        for (const linha of mesmas) {
+            gravar.run(apelido, linha.id);
+        }
+
+        banco.exec("COMMIT");
+    } catch (erro) {
+        banco.exec("ROLLBACK");
+        throw erro;
+    }
+
+    return { transacao: obterTransacao(id), alteradas: mesmas.length + 1 };
 }
 
 export function removerTransacao(id) {

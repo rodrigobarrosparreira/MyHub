@@ -359,6 +359,61 @@ describe("<Finances />", () => {
         expect(await screen.findByText("3 transações foram para Lazer.")).toBeOnTheScreen();
     });
 
+    test("dá um nome à transação e mostra o do banco embaixo", async () => {
+        const comNome = { ...padaria, apelido: "Pão de queijo" };
+        apiMock.definirApelido.mockResolvedValueOnce({ transacao: comNome, alteradas: 1 });
+
+        await renderizar();
+        await fireEvent.press(await screen.findByText("Padaria do Bairro"));
+
+        // Sem mudança, Salvar fica desligado.
+        expect(screen.getByText("Salvar")).toBeOnTheScreen();
+        await fireEvent.press(screen.getByText("Salvar"));
+        expect(apiMock.definirApelido).not.toHaveBeenCalled();
+
+        await fireEvent.changeText(screen.getByLabelText("O que foi"), "  Pão de  queijo ");
+        await fireEvent.press(screen.getByText("Salvar"));
+
+        expect(apiMock.definirApelido).toHaveBeenCalledWith("t1", "Pão de queijo", false);
+        expect(await screen.findByText('Salvo: "Pão de queijo".')).toBeOnTheScreen();
+        expect(screen.getByText("No banco: Padaria do Bairro")).toBeOnTheScreen();
+
+        await fireEvent.press(screen.getByText("Fechar"));
+        // Na lista: o nome em destaque e o do banco embaixo.
+        expect(screen.getByText("Pão de queijo")).toBeOnTheScreen();
+        expect(screen.getByText("Padaria do Bairro")).toBeOnTheScreen();
+    });
+
+    test("nome lembrado para o lugar recarrega; apagar volta ao original; falha avisa", async () => {
+        apiMock.listarTransacoes.mockResolvedValue([{ ...padaria, apelido: "Café" }, salario]);
+        apiMock.definirApelido
+            .mockResolvedValueOnce({ transacao: { ...padaria, apelido: "Lanche" }, alteradas: 4 })
+            .mockResolvedValueOnce({ transacao: { ...padaria, apelido: null }, alteradas: 1 })
+            .mockRejectedValueOnce(new ErroDeApi("Transação não encontrada.", 404, false));
+
+        await renderizar();
+        await fireEvent.press(await screen.findByText("Café"));
+        await fireEvent(screen.getByLabelText("Lembrar o nome"), "valueChange", true);
+        await fireEvent.changeText(screen.getByLabelText("O que foi"), "Lanche");
+        await fireEvent(screen.getByLabelText("O que foi"), "submitEditing");
+
+        expect(apiMock.definirApelido).toHaveBeenLastCalledWith("t1", "Lanche", true);
+        expect(await screen.findByText('"Lanche" em 4 transações.')).toBeOnTheScreen();
+        expect(apiMock.listarTransacoes).toHaveBeenCalledTimes(2);
+
+        await fireEvent.changeText(screen.getByLabelText("O que foi"), "");
+        await fireEvent.press(screen.getByText("Salvar"));
+        // O "lembrar" continua ligado: apagar desfaz a regra do lugar.
+        expect(apiMock.definirApelido).toHaveBeenLastCalledWith("t1", null, true);
+        expect(await screen.findByText("Nome original de volta.")).toBeOnTheScreen();
+
+        await fireEvent.changeText(screen.getByLabelText("O que foi"), "Outro");
+        await fireEvent.press(screen.getByText("Salvar"));
+        await waitFor(() =>
+            expect(alerta).toHaveBeenLastCalledWith("Não foi possível salvar o nome", "Transação não encontrada.")
+        );
+    });
+
     test("muda só uma, ou avisa se falhar", async () => {
         apiMock.mudarCategoria.mockResolvedValueOnce({ transacao: padaria, alteradas: 1 });
 

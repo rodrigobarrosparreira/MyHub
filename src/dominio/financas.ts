@@ -626,6 +626,23 @@ export function filtrarPorCategoria(transacoes: Transacao[], categoria: string |
     return categoria === null ? transacoes : transacoes.filter((t) => t.categoria === categoria);
 }
 
+/** Tamanho máximo do apelido (o servidor recusa acima disso). */
+export const TAMANHO_DO_APELIDO = 60;
+
+/** Nome mostrado na lista: o apelido, se a pessoa escreveu um; senão, o do banco. */
+export function nomeDaTransacao(transacao: Pick<Transacao, "descricao" | "apelido">): string {
+    const apelido = transacao.apelido?.trim();
+
+    return apelido ? apelido : transacao.descricao;
+}
+
+/** Apelido digitado pronto para enviar: espaços arrumados; vazio vira null (apaga). */
+export function limparApelido(texto: string): string | null {
+    const limpo = texto.replace(/\s+/g, " ").trim();
+
+    return limpo === "" ? null : limpo.slice(0, TAMANHO_DO_APELIDO);
+}
+
 /** Transações de um dia ("AAAA-MM-DD"), quando o calendário abre a tela num dia. */
 export function filtrarPorDia(transacoes: Transacao[], dia: string | null): Transacao[] {
     return dia === null ? transacoes : transacoes.filter((t) => t.data === dia);

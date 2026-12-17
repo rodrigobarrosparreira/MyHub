@@ -12,6 +12,7 @@ import {
     listarTransacoes,
     importarTransacoes,
     mudarCategoria,
+    definirApelido,
     removerTransacao,
     obterRenda,
     salvarRenda,
@@ -43,6 +44,9 @@ import {
     validarNomeDaCategoria,
     validarRenda,
     filtrarPorDia,
+    limparApelido,
+    nomeDaTransacao,
+    TAMANHO_DO_APELIDO,
 } from "../dominio/financas";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Finances">;
@@ -101,6 +105,10 @@ export default function Finances({ navigation, route }: Props) {
     }
     const lista = useRef<FlatList<Transacao>>(null);
     const [lembrar, setLembrar] = useState(true);
+    const [apelido, setApelido] = useState("");
+    // Desligado por padrão: "Pix Marketplace" serve para compras diferentes.
+    const [lembrarApelido, setLembrarApelido] = useState(false);
+    const [salvandoApelido, setSalvandoApelido] = useState(false);
 
     const { mensagem, mostrar } = useMensagem(3500);
 
@@ -285,7 +293,43 @@ export default function Finances({ navigation, route }: Props) {
     function abrir(transacao: Transacao) {
         setLembrar(true);
         setNovaNoModal(null);
+        setApelido(transacao.apelido ?? "");
+        setLembrarApelido(false);
         setSelecionada(transacao);
+    }
+
+    const apelidoMudou = selecionada !== null && limparApelido(apelido) !== (selecionada.apelido ?? null);
+
+    async function salvarApelido() {
+        if (selecionada === null || !apelidoMudou || salvandoApelido) {
+            return;
+        }
+
+        const novo = limparApelido(apelido);
+        setSalvandoApelido(true);
+
+        try {
+            const { transacao, alteradas } = await definirApelido(selecionada.id, novo, lembrarApelido);
+
+            setSelecionada(transacao);
+            setApelido(transacao.apelido ?? "");
+            setTransacoes((lista) => lista.map((t) => (t.id === transacao.id ? transacao : t)));
+            mostrar(
+                novo === null
+                    ? "Nome original de volta."
+                    : alteradas > 1
+                    ? `"${novo}" em ${alteradas} transações.`
+                    : `Salvo: "${novo}".`
+            );
+
+            if (alteradas > 1) {
+                await carregar(false);
+            }
+        } catch (problema) {
+            alertar("Não foi possível salvar o nome", descreverErro(problema));
+        } finally {
+            setSalvandoApelido(false);
+        }
     }
 
     async function escolherCategoria(categoria: string) {
@@ -377,7 +421,7 @@ export default function Finances({ navigation, route }: Props) {
             return;
         }
 
-        alertar("Apagar transação", `Apagar "${transacao.descricao}"?`, [
+        alertar("Apagar transação", `Apagar "${nomeDaTransacao(transacao)}"?`, [
             { text: "Cancelar", style: "cancel" },
             {
                 text: "Apagar",
@@ -655,8 +699,13 @@ export default function Finances({ navigation, route }: Props) {
                     >
                         <View style={styles.transacaoTexto}>
                             <Text style={styles.transacaoNome} numberOfLines={1}>
-                                {item.descricao}
+                                {nomeDaTransacao(item)}
                             </Text>
+                            {nomeDaTransacao(item) !== item.descricao && (
+                                <Text style={styles.transacaoOriginal} numberOfLines={1}>
+                                    {item.descricao}
+                                </Text>
+                            )}
                             <Text style={styles.transacaoInfo}>
                                 {formatarData(item.data)} · {item.forma} ·{" "}
                                 {item.tipo === "interno" ? "não entra na conta" : item.categoria}
@@ -678,12 +727,47 @@ export default function Finances({ navigation, route }: Props) {
                 <View style={styles.fundoDoModal}>
                     <View style={styles.modal}>
                         <Text style={styles.modalTitulo} numberOfLines={2}>
-                            {selecionada?.descricao}
+                            {selecionada !== null && nomeDaTransacao(selecionada)}
                         </Text>
                         <Text style={styles.detalhe}>
                             {selecionada !== null &&
-                                `${formatarData(selecionada.data)} · ${formatarMoeda(selecionada.valor)}`}
+                                `${formatarData(selecionada.data)} · ${formatarMoeda(selecionada.valor)} · ${selecionada.forma}`}
                         </Text>
+                        {selecionada !== null && nomeDaTransacao(selecionada) !== selecionada.descricao && (
+                            <Text style={styles.detalhe} numberOfLines={2}>
+                                No banco: {selecionada.descricao}
+                            </Text>
+                        )}
+
+                        <Text style={styles.modalSecao}>O que foi?</Text>
+                        <View style={styles.formNova}>
+                            <TextInput
+                                style={[styles.input, styles.inputValor]}
+                                placeholder="Ex.: capinha do celular"
+                                value={apelido}
+                                onChangeText={setApelido}
+                                maxLength={TAMANHO_DO_APELIDO}
+                                onSubmitEditing={salvarApelido}
+                                returnKeyType="done"
+                                accessibilityLabel="O que foi"
+                            />
+                            <Pressable
+                                style={[styles.botaoEscuro, (!apelidoMudou || salvandoApelido) && styles.desligado]}
+                                onPress={salvarApelido}
+                                disabled={!apelidoMudou || salvandoApelido}
+                                accessibilityRole="button"
+                            >
+                                <Text style={styles.botaoEscuroTexto}>{salvandoApelido ? "Salvando..." : "Salvar"}</Text>
+                            </Pressable>
+                        </View>
+                        <View style={styles.lembrar}>
+                            <Text style={styles.lembrarTexto}>Usar este nome nas próximas deste lugar</Text>
+                            <Switch
+                                value={lembrarApelido}
+                                onValueChange={setLembrarApelido}
+                                accessibilityLabel="Lembrar o nome"
+                            />
+                        </View>
 
                         <Text style={styles.modalSecao}>Categoria</Text>
                         <ScrollView style={styles.rolagemDasOpcoes} contentContainerStyle={styles.opcoes}>
@@ -1018,6 +1102,10 @@ const styles = StyleSheet.create({
         fontSize: 15,
         fontWeight: "bold",
         color: "#0F172A",
+    },
+    transacaoOriginal: {
+        color: "#94A3B8",
+        fontSize: 12,
     },
     transacaoInfo: {
         color: "#64748B",

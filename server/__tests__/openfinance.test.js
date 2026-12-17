@@ -162,6 +162,65 @@ describe("converterTransacao", () => {
         assert.equal(interpretarLancamentoDaConta("Transferência recebida - FULANO").forma, "Transferência");
         assert.equal(interpretarLancamentoDaConta("OUTRA COISA").forma, "Conta");
     });
+
+    test("conta: separador \"|\" do Open Finance do Nubank", () => {
+        const enviado = converterTransacao(
+            bruta({ description: "Transferência enviada pelo Pix|PADARIA DO BAIRRO", amount: -12, operationType: "PIX" }),
+            CONTA
+        );
+        assert.equal(enviado.forma, "Pix");
+        assert.equal(enviado.descricao, "PADARIA DO BAIRRO");
+
+        const recebido = converterTransacao(
+            bruta({ description: "Transferência Recebida|FULANO DE TAL", amount: 30, operationType: "PIX" }),
+            CONTA
+        );
+        assert.equal(recebido.descricao, "FULANO DE TAL");
+        assert.equal(recebido.tipo, "entrada");
+
+        const debito = converterTransacao(bruta({ description: "Compra no débito via NuPay|iFood", amount: -40 }), CONTA);
+        assert.equal(debito.forma, "Débito");
+        assert.equal(debito.descricao, "iFood");
+        assert.equal(debito.categoria, "Alimentação");
+    });
+
+    test("nome genérico do banco vira o nome de quem recebeu", () => {
+        const marketplace = (dados = {}) =>
+            bruta({
+                description: "Transferência enviada pelo Pix|PIX Marketplace",
+                amount: -50,
+                operationType: "PIX",
+                category: "Services",
+                paymentData: { receiver: { name: "MERCADO PAGO INSTITUICAO DE PAGAMENTO LTDA" } },
+                ...dados,
+            });
+
+        const convertida = converterTransacao(marketplace(), CONTA);
+        assert.equal(convertida.descricao, "Mercado Pago (PIX Marketplace)");
+        // A categoria vem da descrição do banco: "Mercado Pago" não é supermercado.
+        assert.equal(convertida.categoria, "Transferências");
+
+        // Sem o recebedor, fica como o banco mandou.
+        assert.equal(converterTransacao(marketplace({ paymentData: undefined }), CONTA).descricao, "PIX Marketplace");
+
+        // Nome que já diz o lugar não é trocado pelo recebedor.
+        const especifica = converterTransacao(
+            marketplace({ description: "Transferência enviada pelo Pix|LOJA X LTDA", paymentData: { receiver: { name: "FULANO" } } }),
+            CONTA
+        );
+        assert.equal(especifica.descricao, "LOJA X LTDA");
+
+        // Nome em caixa mista fica como veio; dados de terceiros saem.
+        const mista = converterTransacao(
+            marketplace({ paymentData: { receiver: { name: "Shopee Pagamentos S.A. 12.345.678/0001-90" } } }),
+            CONTA
+        );
+        assert.equal(mista.descricao, "Shopee Pagamentos (PIX Marketplace)");
+
+        // Em entradas, o recebedor é a própria pessoa: não é usado.
+        const entrada = converterTransacao(marketplace({ amount: 50 }), CONTA);
+        assert.equal(entrada.descricao, "PIX Marketplace");
+    });
 });
 
 // ---------------------------------------------------------------- cliente
@@ -361,7 +420,7 @@ before(async () => {
 after(() => new Promise((resolver) => servidor.close(resolver)));
 
 beforeEach(() => {
-    banco.exec("DELETE FROM transacoes; DELETE FROM regras_de_categoria");
+    banco.exec("DELETE FROM transacoes; DELETE FROM regras_de_categoria; DELETE FROM regras_de_apelido");
     banco.exec("DELETE FROM configuracoes WHERE chave LIKE 'openfinance_%'");
     sincronizacao.configurarSincronizacao(null);
 });
@@ -555,6 +614,31 @@ describe("sincronização", () => {
         parar();
 
         assert.deepEqual(linhas, ["Open Finance: 0 transação(ões) nova(s)."]);
+    });
+
+    test("revisão atualiza a descrição e preserva categoria e apelido", async () => {
+        const antiga = bruta({ id: "pix-1", date: "2026-12-10T12:00:00.000Z", description: "PIX Marketplace", amount: -50 });
+        const cliente = clienteFalso({ "conta-1": [antiga] });
+        sincronizacao.configurarSincronizacao({ cliente, itens: [ITEM], inicioFixo: "2026-12-01" });
+        await sincronizacao.sincronizar({ agora: AGORA });
+
+        const [gravada] = (await chamar("/api/financas/transacoes?mes=2026-12")).corpo;
+        assert.equal(gravada.descricao, "PIX Marketplace");
+        await chamar(`/api/financas/transacoes/${gravada.id}`, { metodo: "PUT", corpo: { categoria: "Lazer" } });
+        await chamar(`/api/financas/transacoes/${gravada.id}/apelido`, { metodo: "PUT", corpo: { apelido: "Fone" } });
+
+        // O banco passa a mandar o recebedor: a descrição melhora, o resto fica.
+        cliente.pedidos.length = 0;
+        const novaVersao = { ...antiga, paymentData: { receiver: { name: "MERCADO PAGO LTDA" } } };
+        Object.assign(cliente, clienteFalso({ "conta-1": [novaVersao] }));
+        const resultado = await sincronizacao.sincronizar({ agora: new Date("2026-12-16T15:00:00.000Z") });
+        assert.equal(resultado.importadas, 0);
+
+        const [depois] = (await chamar("/api/financas/transacoes?mes=2026-12")).corpo;
+        assert.equal(depois.id, gravada.id);
+        assert.equal(depois.descricao, "Mercado Pago (PIX Marketplace)");
+        assert.equal(depois.categoria, "Lazer");
+        assert.equal(depois.apelido, "Fone");
     });
 
     test("datas auxiliares", () => {

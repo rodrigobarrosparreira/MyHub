@@ -5,6 +5,8 @@ import {
     descreverSincronizacao,
     categorizar,
     filtrarPorDia,
+    limparApelido,
+    nomeDaTransacao,
     validarConta,
     categoriasDoHistorico,
     descreverFatia,
@@ -637,5 +639,20 @@ describe("Open Finance", () => {
         expect(
             avisoDaSincronizacao({ ...base, erro: "Sem internet.", bancos: [{ ...banco, situacao: "reconectar" }] })
         ).toBe("A autorização do Open Finance venceu (Nubank). Reconecte em meu.pluggy.ai.");
+    });
+});
+
+describe("apelido da transação", () => {
+    test("nome mostrado: apelido quando há, senão o do banco", () => {
+        expect(nomeDaTransacao({ descricao: "PIX Marketplace", apelido: "Capinha" })).toBe("Capinha");
+        expect(nomeDaTransacao({ descricao: "PIX Marketplace", apelido: null })).toBe("PIX Marketplace");
+        expect(nomeDaTransacao({ descricao: "PIX Marketplace", apelido: "   " })).toBe("PIX Marketplace");
+        expect(nomeDaTransacao({ descricao: "PIX Marketplace" })).toBe("PIX Marketplace");
+    });
+
+    test("limpa o texto digitado; vazio apaga", () => {
+        expect(limparApelido("  Capinha   do   celular ")).toBe("Capinha do celular");
+        expect(limparApelido("   ")).toBeNull();
+        expect(limparApelido("x".repeat(80))).toHaveLength(60);
     });
 });

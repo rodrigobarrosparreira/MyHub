@@ -8,7 +8,7 @@
 // rodada na hora.
 
 import { ErroHttp, lerCorpo, responderJson, responderSemConteudo } from "../http.js";
-import { booleano, textoObrigatorio } from "../validacao.js";
+import { booleano, textoObrigatorio, textoOuNulo } from "../validacao.js";
 import * as repositorio from "../repositorios/financas.js";
 import {
     inicioParaImportacao,
@@ -308,6 +308,23 @@ export const rotasDeFinancas = [
                 aGravar.length === 0 ? { importadas: 0, repetidas: 0 } : repositorio.importarTransacoes(aGravar);
 
             responderJson(resposta, 201, { ...resultado, daSincronizacao });
+        },
+    },
+    {
+        metodo: "PUT",
+        padrao: /^\/api\/financas\/transacoes\/([^/]+)\/apelido$/,
+        // "O que foi?": nome escrito pelo usuário. Vazio ou null apaga.
+        async acao(requisicao, resposta, [id]) {
+            const corpo = await lerCorpo(requisicao);
+            const apelido = textoOuNulo(corpo.apelido, "apelido", repositorio.TAMANHO_DO_APELIDO);
+            const lembrar = corpo.lembrar === undefined ? false : booleano(corpo.lembrar, "lembrar");
+            const resultado = repositorio.definirApelido(id, apelido?.replace(/\s+/g, " ") ?? null, lembrar);
+
+            if (resultado === null) {
+                throw new ErroHttp(404, "Transação não encontrada.");
+            }
+
+            responderJson(resposta, 200, resultado);
         },
     },
     {

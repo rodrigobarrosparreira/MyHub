@@ -371,3 +371,81 @@ describe("finanças", () => {
         assert.deepEqual(resumo.corpo.financas, { gastosDoMes: 80.05, rendaMensal: 3500 });
     });
 });
+
+describe("apelido da transação", () => {
+    const MES = "2025-03";
+
+    async function importar(lista) {
+        const resposta = await chamar("/api/financas/importacoes", { metodo: "POST", corpo: { transacoes: lista } });
+        assert.equal(resposta.status, 201);
+    }
+
+    async function doMes() {
+        return (await chamar(`/api/financas/transacoes?mes=${MES}`)).corpo;
+    }
+
+    test("só nesta, nas próximas do mesmo lugar, e apagar", async () => {
+        await importar([
+            transacao({ identificador: "ap-1", data: `${MES}-01`, descricao: "PIX Marketplace" }),
+            transacao({ identificador: "ap-2", data: `${MES}-02`, descricao: "Pix marketplace" }),
+            transacao({ identificador: "ap-3", data: `${MES}-03`, descricao: "OUTRA LOJA" }),
+        ]);
+
+        const [primeira] = (await doMes()).filter((t) => t.identificador === "ap-1");
+        assert.equal(primeira.apelido, null);
+
+        // Só nesta transação.
+        const so = await chamar(`/api/financas/transacoes/${primeira.id}/apelido`, {
+            metodo: "PUT",
+            corpo: { apelido: "  Capinha   do celular ", lembrar: false },
+        });
+        assert.equal(so.status, 200);
+        assert.equal(so.corpo.alteradas, 1);
+        assert.equal(so.corpo.transacao.apelido, "Capinha do celular");
+        assert.equal((await doMes()).find((t) => t.identificador === "ap-2").apelido, null);
+
+        // Lembrando: as outras do mesmo lugar sem apelido recebem, e as próximas também.
+        const segunda = (await doMes()).find((t) => t.identificador === "ap-2");
+        const lembrada = await chamar(`/api/financas/transacoes/${segunda.id}/apelido`, {
+            metodo: "PUT",
+            corpo: { apelido: "Shopee", lembrar: true },
+        });
+        assert.equal(lembrada.corpo.alteradas, 1, "a que já tinha apelido próprio fica como está");
+
+        await importar([transacao({ identificador: "ap-4", data: `${MES}-04`, descricao: "PIX MARKETPLACE" })]);
+        const porId = Object.fromEntries((await doMes()).map((t) => [t.identificador, t.apelido]));
+        assert.deepEqual(
+            { 1: porId["ap-1"], 2: porId["ap-2"], 3: porId["ap-3"], 4: porId["ap-4"] },
+            { 1: "Capinha do celular", 2: "Shopee", 3: null, 4: "Shopee" }
+        );
+
+        // Apagar lembrando desfaz a regra e tira das que estavam com ela.
+        const apagada = await chamar(`/api/financas/transacoes/${segunda.id}/apelido`, {
+            metodo: "PUT",
+            corpo: { apelido: "", lembrar: true },
+        });
+        assert.equal(apagada.corpo.transacao.apelido, null);
+        await importar([transacao({ identificador: "ap-5", data: `${MES}-05`, descricao: "PIX Marketplace" })]);
+        const fim = Object.fromEntries((await doMes()).map((t) => [t.identificador, t.apelido]));
+        assert.equal(fim["ap-1"], "Capinha do celular");
+        assert.equal(fim["ap-4"], null);
+        assert.equal(fim["ap-5"], null);
+    });
+
+    test("validação e transação inexistente", async () => {
+        const longo = await chamar("/api/financas/transacoes/qualquer/apelido", {
+            metodo: "PUT",
+            corpo: { apelido: "x".repeat(61) },
+        });
+        assert.equal(longo.status, 400);
+
+        const tipoErrado = await chamar("/api/financas/transacoes/qualquer/apelido", { metodo: "PUT", corpo: { apelido: 5 } });
+        assert.equal(tipoErrado.status, 400);
+
+        const inexistente = await chamar("/api/financas/transacoes/nao-existe/apelido", {
+            metodo: "PUT",
+            corpo: { apelido: "X" },
+        });
+        assert.equal(inexistente.status, 404);
+    });
+});

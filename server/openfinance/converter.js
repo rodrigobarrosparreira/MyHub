@@ -48,8 +48,10 @@ export function limparDescricao(texto) {
  * `tipo` null significa "decide pelo sinal do valor".
  */
 export function interpretarLancamentoDaConta(texto, { operacao = null, categoriaDoPluggy = null } = {}) {
+    // O CSV separa as partes com " - "; o Open Finance do Nubank, com "|"
+    // ("Transferência enviada pelo Pix|PIX Marketplace").
     const partes = String(texto ?? "")
-        .split(" - ")
+        .split(/\s+-\s+|\s*\|\s*/)
         .map((parte) => parte.trim());
     const inicio = normalizar(partes[0]);
     const resto = partes.slice(1);
@@ -84,7 +86,7 @@ export function interpretarLancamentoDaConta(texto, { operacao = null, categoria
     }
 
     if (inicio.includes("pix") || tipoDaOperacao === "pix") {
-        return { forma: "Pix", descricao: inicio.includes("pix") ? primeiroNome : partes[0], tipo: null };
+        return { forma: "Pix", descricao: primeiroNome, tipo: null };
     }
 
     if (
@@ -102,7 +104,7 @@ export function interpretarLancamentoDaConta(texto, { operacao = null, categoria
         };
     }
 
-    return { forma: "Conta", descricao: String(texto ?? "").trim(), tipo: null };
+    return { forma: "Conta", descricao: partes.filter((parte) => parte !== "").join(" - "), tipo: null };
 }
 
 /**
@@ -137,8 +139,60 @@ export function dataNoBrasil(texto) {
     }).format(data);
 }
 
+/**
+ * Nomes que o banco põe no lugar de quem recebeu ("PIX Marketplace"): não
+ * dizem onde foi a compra. Comparados já normalizados.
+ */
+const NOMES_GENERICOS = new Set(["pix marketplace", "marketplace", "pix", "pagamento", "transferencia enviada pelo pix"]);
+
+// Sufixos de razão social que só atrapalham a leitura ("... INSTITUICAO DE PAGAMENTO LTDA").
+const SUFIXOS_DE_EMPRESA =
+    /(\s+(instituicao|instituição)\s+de\s+pagamentos?|\s+(servicos|serviços)\s+de\s+pagamentos?|\s+ltda\.?|\s+s\.?\/?a\.?|\s+eireli|\s+epp|\s+me)+\s*$/i;
+
+function emMaiusculasEMinusculas(texto) {
+    return texto === texto.toUpperCase()
+        ? texto.toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, espaco, letra) => espaco + letra.toUpperCase())
+        : texto;
+}
+
+/**
+ * Nome de quem recebeu o pagamento, como o Pluggy manda em
+ * paymentData.receiver.name, limpo para leitura ("MERCADO PAGO INSTITUICAO DE
+ * PAGAMENTO LTDA" -> "Mercado Pago"). null quando não veio.
+ */
+export function nomeDoRecebedor(transacao) {
+    const nome = transacao?.paymentData?.receiver?.name;
+
+    if (typeof nome !== "string" || nome.trim() === "") {
+        return null;
+    }
+
+    const limpo = limparDescricao(nome).replace(SUFIXOS_DE_EMPRESA, "").trim();
+
+    return limpo === "" ? null : emMaiusculasEMinusculas(limpo);
+}
+
+/**
+ * Quando a descrição do banco é genérica ("PIX Marketplace"), usa o nome de
+ * quem recebeu, mantendo a descrição original entre parênteses:
+ * "Mercado Pago (PIX Marketplace)". Descrição que já diz o lugar fica como está.
+ */
+export function melhorarDescricao(descricao, transacao) {
+    if (!NOMES_GENERICOS.has(normalizar(descricao))) {
+        return descricao;
+    }
+
+    const recebedor = nomeDoRecebedor(transacao);
+
+    return recebedor === null ? descricao : `${recebedor} (${descricao})`;
+}
+
 function cortar(texto) {
     return texto.length > TAMANHO_MAXIMO_DA_DESCRICAO ? texto.slice(0, TAMANHO_MAXIMO_DA_DESCRICAO).trim() : texto;
+}
+
+function valorEhSaida(quantia) {
+    return quantia < 0;
 }
 
 function lancamentoDoCartao(transacao) {
@@ -195,6 +249,9 @@ export function converterTransacao(transacao, conta) {
     let descricao;
     let tipo;
     let valor;
+    // Nome do recebedor que entrou no lugar de um nome genérico. A categoria
+    // continua vindo da descrição do banco: "Mercado Pago" não é supermercado.
+    let descricaoMelhorada = null;
 
     if (origem === "cartao") {
         ({ forma, descricao, tipo } = lancamentoDoCartao(transacao));
@@ -207,11 +264,20 @@ export function converterTransacao(transacao, conta) {
 
         forma = lido.forma;
         descricao = lido.descricao;
+
+        if (valorEhSaida(quantia)) {
+            descricaoMelhorada = melhorarDescricao(descricao, transacao);
+        }
         valor = quantia;
         tipo = lido.tipo ?? (valor < 0 ? "gasto" : "entrada");
     }
 
     descricao = cortar(limparDescricao(descricao)) || forma;
+    const categoria = categorizar(descricao, tipo, forma, transacao.category ?? null);
+
+    if (descricaoMelhorada !== null) {
+        descricao = cortar(limparDescricao(descricaoMelhorada)) || descricao;
+    }
 
     return {
         origem,
@@ -221,6 +287,6 @@ export function converterTransacao(transacao, conta) {
         forma,
         valor: Math.round(valor * 100) / 100,
         tipo,
-        categoria: categorizar(descricao, tipo, forma, transacao.category ?? null),
+        categoria,
     };
 }

@@ -83,6 +83,14 @@ banco.exec(`
         categoria TEXT NOT NULL
     );
 
+    -- Apelido escolhido pelo usuário para um estabelecimento ("Pix
+    -- Marketplace" -> "Shopee"), com "usar nas próximas". Mesma chave das
+    -- regras de categoria.
+    CREATE TABLE IF NOT EXISTS regras_de_apelido (
+        chave   TEXT PRIMARY KEY,
+        apelido TEXT NOT NULL
+    );
+
     -- Valores avulsos de configuração (renda mensal, marcações internas).
     CREATE TABLE IF NOT EXISTS configuracoes (
         chave TEXT PRIMARY KEY,
@@ -130,6 +138,14 @@ const colunasDeExercicios = banco.prepare("PRAGMA table_info(exercicios)").all()
 
 if (!colunasDeExercicios.some((coluna) => coluna.name === "dias_da_semana")) {
     banco.exec("ALTER TABLE exercicios ADD COLUMN dias_da_semana TEXT NOT NULL DEFAULT ''");
+}
+
+// Migração: apelido da transação ("O que foi?"), escrito pelo usuário. Fica
+// numa coluna própria, que a importação e a sincronização nunca sobrescrevem.
+const colunasDeTransacoes = banco.prepare("PRAGMA table_info(transacoes)").all();
+
+if (!colunasDeTransacoes.some((coluna) => coluna.name === "apelido")) {
+    banco.exec("ALTER TABLE transacoes ADD COLUMN apelido TEXT");
 }
 
 /** Categorias com que o app começa. */

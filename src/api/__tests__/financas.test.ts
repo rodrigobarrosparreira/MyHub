@@ -12,6 +12,7 @@ import {
     importarTransacoes,
     listarTransacoes,
     mudarCategoria,
+    definirApelido,
     obterRenda,
     removerTransacao,
     salvarRenda,
@@ -100,6 +101,8 @@ describe("api de finanças", () => {
         await listarTransacoes("2026-11");
         await apagarMes("2026-11");
         await mudarCategoria("a/b", "Lazer", true);
+        await definirApelido("a/b", "Capinha", false);
+        await definirApelido("a/b", null, true);
         await removerTransacao("a/b");
         await obterRenda();
         await salvarRenda({ valorMensal: 10, diaDoPagamento: null });
@@ -113,6 +116,8 @@ describe("api de finanças", () => {
             ["/api/financas/transacoes?mes=2026-11"],
             ["/api/financas/transacoes?mes=2026-11", { metodo: "DELETE" }],
             ["/api/financas/transacoes/a%2Fb", { metodo: "PUT", corpo: { categoria: "Lazer", lembrar: true } }],
+            ["/api/financas/transacoes/a%2Fb/apelido", { metodo: "PUT", corpo: { apelido: "Capinha", lembrar: false } }],
+            ["/api/financas/transacoes/a%2Fb/apelido", { metodo: "PUT", corpo: { apelido: null, lembrar: true } }],
             ["/api/financas/transacoes/a%2Fb", { metodo: "DELETE" }],
             ["/api/financas/renda"],
             ["/api/financas/renda", { metodo: "PUT", corpo: { valorMensal: 10, diaDoPagamento: null } }],
